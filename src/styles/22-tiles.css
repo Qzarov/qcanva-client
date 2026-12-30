@@ -91,18 +91,23 @@
 .is-picture > .q-tile-view > .q-tile-glyph { bottom: 26%; }
 .q-tile-view:has(> :is(.format-preview, .file-placeholder)) > .q-tile-glyph { display: none; }
 
-.q-tile-img,
-.q-tile-covers img {
+/* Picture rendering (TilePicture.vue): smart/whole framing with theme-adaptive blurred backdrop. */
+.q-tile-back,
+.q-tile-img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+}
+.q-tile-img {
+  object-fit: contain;
   opacity: 0;
   transition: opacity 200ms ease, transform 260ms cubic-bezier(0.23, 1, 0.32, 1);
 }
-.q-tile-img { position: absolute; inset: 0; }
-.q-tile-img.is-loaded,
-.q-tile-covers img.is-loaded { opacity: 1; }
+.q-tile-img.is-fit-cover { object-fit: cover; }
+.q-tile-img.is-fit-contain { object-fit: contain; }
+.q-tile-img.is-loaded { opacity: 1; }
 .q-tile-covers { position: absolute; inset: 0; display: block; }
 .q-tile-covers[data-covers='4'] {
   display: grid;
@@ -110,9 +115,11 @@
   gap: 2px;
   background: var(--ui-surface-solid);
 }
-.q-tile-covers img { min-width: 0; min-height: 0; }
+.q-tile-cell { position: relative; display: block; min-width: 0; min-height: 0; overflow: hidden; }
+.q-tile-covers[data-covers='1'] > .q-tile-cell { position: absolute; inset: 0; }
+.q-tile-covers[data-covers='4'] .q-tile-img { object-fit: cover; }
 
-/* A page's picture fills the view from its top, instead of floating in a frame. */
+/* A page's picture (PDF, EPUB, text, resource render) is shown whole on a clean themed surface. */
 .q-tile-view > .resource-thumb:not(#_) {
   position: absolute;
   inset: 0;
@@ -125,22 +132,24 @@
   border-radius: 0;
   background: transparent;
 }
-.q-tile-view > .resource-thumb-loaded:not(#_) { background: var(--ui-surface-solid); }
+.q-tile-view > .resource-thumb-loaded:not(#_) { background: var(--ui-surface-subtle); }
 .q-tile-view > .resource-thumb:not(#_) img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: 0 0;
+  object-fit: contain;
 }
-.is-drawing > .q-tile-view > .resource-thumb:not(#_) img { object-position: 50% 50%; }
-/* A board, a wishlist or a character sheet is read across: shown whole, not cut on the right. */
-.is-whole > .q-tile-view > .resource-thumb:not(#_) img { object-fit: contain; object-position: 50% 0; }
+.q-tile-view > .resource-thumb:not(#_) .q-tile-larger:not(.is-loaded) { opacity: 0; }
+/* Resource renders (canvas-server-back src/thumbnails) blend seamlessly into the free area. */
+.q-tile-view > .resource-thumb-loaded[data-resource-thumb]:not(#_) { background: #f4f4f1; }
+:root[data-theme='dark'] .q-tile-view > .resource-thumb-loaded[data-resource-thumb]:not(#_) { background: #1b1d22; }
+/* Documents and boards continue downward, so their lower edge rests cleanly on the caption plate. */
+:is(.is-text, .is-whole) > .q-tile-view > .resource-thumb[data-resource-thumb]:not(#_) img { object-position: 50% 100%; }
+
 .q-tile-view > :is(.format-preview, .file-placeholder):not(#_) {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  background: transparent;
 }
 
 .q-tile-cap {
@@ -271,7 +280,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .q-tile:hover :is(.q-tile-img, .q-tile-covers) { transform: scale(1.03); }
+  .q-tile:hover > .q-tile-body > .q-tile-view > :is(.q-tile-img, .q-tile-covers) { transform: scale(1.03); }
   .q-tile-covers { transition: transform 260ms cubic-bezier(0.23, 1, 0.32, 1); }
 }
 
@@ -323,5 +332,5 @@
 @media (prefers-reduced-motion: reduce) {
   .q-tile:not(#_),
   .q-tile:not(#_):active,
-  .q-tile :is(.q-tile-img, .q-tile-covers, .q-tile-covers img) { transform: none; transition: none; }
+  .q-tile :is(.q-tile-img, .q-tile-covers) { transform: none; transition: none; }
 }

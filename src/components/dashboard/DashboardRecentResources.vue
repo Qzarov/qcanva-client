@@ -23,10 +23,23 @@
     >
       <TileBody v-if="recentViewMode === 'grid'" :kind="item.type" :template-type="item.templateType" :name="displayRecentTitle(item)">
         <template #page>
-          <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt || undefined" />
+          <FormatPreview
+            v-if="item.type === 'drive-file' || item.type === 'file'"
+            :name="item.title || ''"
+            :kind="isMarkdownFile({ name: item.title || '' }) ? 'text-document' : 'file'"
+          />
+          <ResourceThumb
+            v-else
+            :kind="item.type"
+            :id="item.id"
+            :version="item.updatedAt || undefined"
+            :title="displayRecentTitle(item)"
+            :template-type="item.templateType"
+          />
         </template>
         <template #icon>
-          <ResourceIcon :kind="item.type" :template-type="item.templateType" :size="15" :data-resource-icon="item.type" />
+          <FileTypeIcon v-if="(item.type === 'drive-file' || item.type === 'file') && !isMarkdownFile({ name: item.title || '' })" :name="item.title || ''" :size="15" />
+          <ResourceIcon v-else :kind="item.type === 'drive-file' || item.type === 'file' ? 'text-document' : item.type" :template-type="item.templateType" :size="15" :data-resource-icon="item.type" />
         </template>
         <template #name>
           <span class="q-tile-text dashboard-recent-title" :title="displayRecentTitle(item)">{{ displayRecentTitle(item) }}</span>
@@ -36,7 +49,8 @@
         </template>
       </TileBody>
       <template v-else>
-        <ResourceIcon :kind="item.type" :template-type="item.templateType" :data-resource-icon="item.type" aria-hidden="true" />
+        <FileTypeIcon v-if="(item.type === 'drive-file' || item.type === 'file') && !isMarkdownFile({ name: item.title || '' })" :name="item.title || ''" :size="16" aria-hidden="true" />
+        <ResourceIcon v-else :kind="item.type === 'drive-file' || item.type === 'file' ? 'text-document' : item.type" :template-type="item.templateType" :data-resource-icon="item.type" aria-hidden="true" />
         <span class="dashboard-recent-title">{{ displayRecentTitle(item) }}</span>
         <span class="dashboard-recent-info">
           <span v-if="folderPath(item)" class="dashboard-recent-path" :title="folderPath(item) || undefined" data-recent-folder-path><Folder :size="12" aria-hidden="true" /><span class="dashboard-recent-path-name">{{ folderPath(item) }}</span></span>
@@ -59,6 +73,8 @@
 <script setup lang="ts">
 import { Folder } from '@lucide/vue';
 import ResourceIcon from '../ResourceIcon.vue';
+import FileTypeIcon from './FileTypeIcon.vue';
+import FormatPreview from './FormatPreview.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import TileBody from './TileBody.vue';
 import { shortDate } from '../../dashboard/tile-meta';

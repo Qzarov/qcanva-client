@@ -7,7 +7,7 @@ import StarterKit from '@tiptap/starter-kit';
 import TaskList from '@tiptap/extension-task-list';
 import { afterEach, describe, expect, it } from 'vitest';
 import { QuietTaskItem } from './task-item';
-import { caretListItem, caretListItemType, listIndentState, moveCaretListItem } from './list-indent';
+import { caretListItem, caretListItemType, listIndentState, listItemMarkerClearance, moveCaretListItem } from './list-indent';
 
 let editor: Editor | null = null;
 afterEach(() => {
@@ -88,5 +88,60 @@ describe('list nesting without Tab', () => {
     expect(three).toMatchObject({ type: 'taskItem', level: 3 });
     expect(ed.state.doc.nodeAt(three.pos)?.type.name).toBe('taskItem');
     expect(ed.state.doc.nodeAt(three.pos)?.textContent).toBe('Three');
+  });
+
+  it('tracks ordered list nesting depth across 3 levels', () => {
+    const ed = makeEditor(
+      '<ol><li><p>L1</p><ol><li><p>L2</p><ol><li><p>L3</p></li></ol></li></ol></li></ol>',
+    );
+    caretIn(ed, 'L1');
+    expect(caretListItem(ed.state)).toMatchObject({ type: 'listItem', level: 1 });
+    caretIn(ed, 'L2');
+    expect(caretListItem(ed.state)).toMatchObject({ type: 'listItem', level: 2 });
+    caretIn(ed, 'L3');
+    expect(caretListItem(ed.state)).toMatchObject({ type: 'listItem', level: 3 });
+
+    expect(moveCaretListItem(ed, -1)).toBe(true);
+    expect(caretListItem(ed.state)).toMatchObject({ type: 'listItem', level: 2 });
+  });
+});
+
+describe('listItemMarkerClearance', () => {
+  it('returns compact clearance for taskItem checkboxes and standard clearance for bullet items', () => {
+    const ul = document.createElement('ul');
+    const li = document.createElement('li');
+    ul.appendChild(li);
+
+    expect(listItemMarkerClearance('taskItem', li)).toBe(6);
+    expect(listItemMarkerClearance('listItem', li)).toBe(24);
+  });
+
+  it('reserves wider clearance for 2-digit and 3-digit ordered list markers', () => {
+    const olTwoDigit = document.createElement('ol');
+    olTwoDigit.setAttribute('start', '10');
+    const li10 = document.createElement('li');
+    olTwoDigit.appendChild(li10);
+    expect(listItemMarkerClearance('listItem', li10)).toBeGreaterThanOrEqual(38);
+
+    const olThreeDigit = document.createElement('ol');
+    olThreeDigit.setAttribute('start', '99');
+    const li99 = document.createElement('li');
+    const li100 = document.createElement('li');
+    olThreeDigit.append(li99, li100);
+    expect(listItemMarkerClearance('listItem', li99)).toBeGreaterThanOrEqual(38);
+    expect(listItemMarkerClearance('listItem', li100)).toBeGreaterThanOrEqual(44);
+  });
+
+  it('respects a wider computed padding-left on the parent list', () => {
+    const ol = document.createElement('ol');
+    ol.style.paddingLeft = '48px';
+    const li = document.createElement('li');
+    ol.appendChild(li);
+    document.body.appendChild(ol);
+    try {
+      expect(listItemMarkerClearance('listItem', li)).toBe(48);
+    } finally {
+      ol.remove();
+    }
   });
 });

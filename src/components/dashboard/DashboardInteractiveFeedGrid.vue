@@ -17,7 +17,13 @@
   >
     <TileBody kind="interactive-template" :template-type="item.templateType" :name="item.title || t('untitled')">
       <template #page>
-        <ResourceThumb kind="interactive-template" :id="item.id" :version="item.updatedAt" />
+        <ResourceThumb
+          kind="interactive-template"
+          :id="item.id"
+          :version="item.updatedAt"
+          :title="item.title || t('untitled')"
+          :template-type="item.templateType"
+        />
       </template>
       <template #icon>
         <ResourceIcon kind="interactive-template" :template-type="item.templateType" :size="15" data-resource-icon="interactive-template" :data-template-type="item.templateType" role="img" :aria-label="interactiveTemplateTypeLabel(item.templateType)" />

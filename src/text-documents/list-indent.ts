@@ -60,3 +60,33 @@ export function moveCaretListItem(editor: Editor, direction: -1 | 1): boolean {
   if (!type) return false;
   return direction === 1 ? editor.commands.sinkListItem(type) : editor.commands.liftListItem(type);
 }
+
+/**
+ * Horizontal clearance (in px) to keep between the mobile nesting arrows and
+ * the list item's text edge so the arrows sit cleanly to the left of the
+ * marker (bullet, multi-digit ordered number, or task checkbox) at any depth.
+ */
+export function listItemMarkerClearance(itemType: ListItemType, itemDom: HTMLElement): number {
+  if (itemType === 'taskItem') return 6;
+
+  const parentList = itemDom.parentElement;
+  const computedPad = parentList && typeof getComputedStyle === 'function'
+    ? Number.parseFloat(getComputedStyle(parentList).paddingLeft)
+    : Number.NaN;
+  const pad = Number.isFinite(computedPad) && computedPad > 0 ? Math.ceil(computedPad) : 0;
+
+  if (parentList?.tagName === 'OL') {
+    const startAttr = parentList.getAttribute('start');
+    const parsedStart = startAttr !== null ? Number.parseInt(startAttr, 10) : 1;
+    const start = Number.isFinite(parsedStart) ? parsedStart : 1;
+    let index = 0;
+    for (let prev = itemDom.previousElementSibling; prev; prev = prev.previousElementSibling) {
+      if (prev.tagName === 'LI') index += 1;
+    }
+    const ordinal = start + index;
+    const minOrderedClearance = ordinal >= 100 ? 44 : 38;
+    return Math.max(minOrderedClearance, pad);
+  }
+
+  return Math.max(24, pad);
+}

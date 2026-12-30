@@ -20,7 +20,13 @@
   >
     <TileBody :kind="kind" :template-type="resource.templateType" :name="resource.title || titleFallback">
       <template #page>
-        <ResourceThumb :kind="kind" :id="resource.id" :version="resource.updatedAt" />
+        <ResourceThumb
+          :kind="kind"
+          :id="resource.id"
+          :version="resource.updatedAt"
+          :title="resource.title || titleFallback"
+          :template-type="resource.templateType"
+        />
       </template>
       <template #icon>
         <slot name="icon">

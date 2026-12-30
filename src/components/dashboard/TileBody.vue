@@ -15,20 +15,17 @@
         <slot v-else name="glyph"><ResourceIcon :kind="kind" :template-type="templateType" :size="34" /></slot>
       </span>
       <span v-if="covers.length" class="q-tile-covers" :data-covers="covers.length">
-        <img v-for="cover in covers" :key="cover" :src="cover" alt="" draggable="false" loading="lazy" decoding="async" @load="onLoad" @error="failed.add(cover)" />
+        <!-- One picture uses smart/whole framing; in a 4-cell mosaic each fills its square. -->
+        <span v-for="cover in covers" :key="cover" class="q-tile-cell">
+          <TilePicture :src="cover" :backdrop="covers.length === 1" :force-cover="covers.length > 1" @error="failed.add(cover)" />
+        </span>
       </span>
-      <img
+      <TilePicture
         v-else-if="preview"
         :key="preview"
-        class="q-tile-img"
         :src="preview"
-        alt=""
-        draggable="false"
-        loading="lazy"
-        decoding="async"
-        referrerpolicy="no-referrer"
+        backdrop
         data-tile-preview
-        @load="onLoad"
         @error="emit('preview-error')"
       />
       <!-- A page's own picture (ResourceThumb, FormatPreview); it covers the glyph once it is there. -->
@@ -54,6 +51,7 @@ import { computed, reactive, ref } from 'vue';
 import { Folder, Play } from '@lucide/vue';
 import SpaceIcon from '../SpaceIcon.vue';
 import ResourceIcon from '../ResourceIcon.vue';
+import TilePicture from './TilePicture.vue';
 import { useNearScreen } from '../../composables/useNearScreen';
 
 const props = withDefaults(defineProps<{
@@ -83,13 +81,9 @@ const covers = computed(() => {
   return urls.length >= 4 ? urls.slice(0, 4) : urls.slice(0, 1);
 });
 const isPicture = computed(() => Boolean(props.preview) || covers.value.length > 0);
-/** How a page's picture is fitted: text is cropped from its top left, a drawing from its middle, a board is whole. */
+/** Where a page's picture lies in the view: a drawing in the middle, a page that goes on below at the bottom. */
 const shape = computed(() => {
   if (props.kind === 'canvas') return 'drawing';
   return ['interactive-template', 'board', 'sheet', 'wishlist'].includes(props.kind) ? 'whole' : 'text';
 });
-
-function onLoad(event: Event) {
-  (event.target as HTMLElement).classList.add('is-loaded');
-}
 </script>

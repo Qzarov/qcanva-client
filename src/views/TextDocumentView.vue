@@ -573,7 +573,7 @@ import { type TableOfContentsLabels, focusHeading } from '../text-documents/tabl
 import { ensureHeadingIds, findHeadingById, headingIdEntries } from '../text-documents/heading-id';
 import { createTextDocumentExtensions } from '../text-documents/create-text-document-extensions';
 import { insertMentionAtRange } from '../text-documents/mention-menu';
-import { caretListItem, listIndentState, moveCaretListItem } from '../text-documents/list-indent';
+import { caretListItem, listIndentState, listItemMarkerClearance, moveCaretListItem } from '../text-documents/list-indent';
 import {
   BUBBLE_MARK_BUTTONS,
   LINK_ICON,
@@ -1041,9 +1041,14 @@ export default defineComponent({
     const addBlockAtDragHandle = () => {
       const ed = editor.value;
       if (!ed || dragHandleNodePos < 0) return;
-      const node = ed.state.doc.nodeAt(dragHandleNodePos);
+      const clampedPos = Math.min(dragHandleNodePos, ed.state.doc.content.size);
+      const $at = ed.state.doc.resolve(clampedPos);
+      // Normalize to the enclosing top-level block so clicking "+" beside a
+      // list item never tries to insert a paragraph directly inside <ul>/<ol>.
+      const topPos = $at.depth > 0 ? $at.before(1) : clampedPos;
+      const node = ed.state.doc.nodeAt(topPos);
       if (!node) return;
-      const insertPos = dragHandleNodePos + node.nodeSize;
+      const insertPos = topPos + node.nodeSize;
       ed.chain()
         .insertContentAt(insertPos, { type: 'paragraph' })
         .command(({ tr, dispatch }) => {
@@ -1359,8 +1364,8 @@ export default defineComponent({
       const paperRect = paper.getBoundingClientRect();
       const itemRect = itemDom.getBoundingClientRect();
       const width = item.level >= 2 ? LIST_ARROW_SIZE * 2 + LIST_ARROW_GAP : LIST_ARROW_SIZE;
-      // A bullet hangs left of its item; a todo's checkbox is inside it.
-      const marker = item.type === 'listItem' ? 24 : 6;
+      // A bullet or multi-digit number hangs left of its item; a todo's checkbox is inside it.
+      const marker = listItemMarkerClearance(item.type, itemDom);
       const top = (line.top + line.bottom) / 2 - paperRect.top - LIST_ARROW_SIZE / 2;
       const left = Math.max(2, itemRect.left - paperRect.left - marker - width);
       listArrows.value = { top, left, level: item.level, canIndent: listIndentState(current).canIndent };

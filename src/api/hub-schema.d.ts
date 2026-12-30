@@ -2000,7 +2000,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The picture, for `<img src>`: authorised by the signed `t` from `links`, not by JWT. */
+        /** The picture, for `<img src>`: authorised by the signed `t` from `links`, not by JWT. `size=preview`: the larger one where there is one. */
         get: operations["DriveThumbsController_picture"];
         put?: never;
         post?: never;
@@ -5185,7 +5185,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Preview image for `<img src>`: authorised by the signed `t` from a listing, not by JWT. */
+        /** Preview image for `<img src>`: authorised by the signed `t` from a listing, not by JWT. `large=1`: the same picture at size XL. */
         get: operations["YandexDiskController_preview"];
         put?: never;
         post?: never;
@@ -11591,6 +11591,7 @@ export interface operations {
         parameters: {
             query: {
                 t: string;
+                size?: "preview";
             };
             header?: never;
             path: {
@@ -18084,7 +18085,8 @@ export interface operations {
                 path: string;
                 size: string;
                 t: string;
-                trash?: unknown;
+                large?: "1";
+                trash?: string;
             };
             header?: never;
             path?: never;
@@ -18219,6 +18221,8 @@ export interface operations {
             query: {
                 path: string;
                 t: string;
+                /** @description The same picture at size XL */
+                large?: "1";
                 size?: "S" | "M" | "L" | "XL";
             };
             header?: never;

@@ -575,7 +575,9 @@
 
 /* Fields and lists inside the glass: inset panes. */
 .text-doc-bubble-link-input,
+.text-doc-bubble-link-form .ui-input.text-doc-bubble-link-input,
 .text-doc-link-sheet-input,
+.text-doc-link-sheet-form .ui-input.text-doc-link-sheet-input,
 .html-history-list,
 .html-editor-page :is(.html-structure-item, .html-block-btn) {
   background: var(--ui-glass-btn-bg);
@@ -998,7 +1000,8 @@
   box-shadow: var(--ui-glass-accent-shadow);
   color: var(--ui-glass-accent-text);
 }
-.text-doc-bubble-link-form .text-doc-bubble-link-input {
+.text-doc-bubble-link-form .text-doc-bubble-link-input,
+.text-doc-bubble-link-form .ui-input.text-doc-bubble-link-input {
   border-radius: var(--radius-full);
 }
 

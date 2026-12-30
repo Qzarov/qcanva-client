@@ -992,6 +992,59 @@ body.text-doc-outline-resizing {
   margin: 0.7em 0;
 }
 
+/* Ordered lists carry wider numeric markers ("10.", "100.") than bullets.
+   Give them tabular numerals and enough left padding so 2- and 3-digit
+   numbers stay inside the list column instead of bleeding left into the
+   drag-handle / "+" / mobile-arrows gutter. */
+.text-doc-paper .ProseMirror ol {
+  padding-left: 2.4rem;
+  list-style-type: decimal;
+  font-variant-numeric: tabular-nums;
+}
+
+.text-doc-paper .ProseMirror ul:not([data-type="taskList"]) {
+  list-style-type: disc;
+}
+.text-doc-paper .ProseMirror ul:not([data-type="taskList"]) ul:not([data-type="taskList"]) {
+  list-style-type: circle;
+}
+.text-doc-paper .ProseMirror ul:not([data-type="taskList"]) ul:not([data-type="taskList"]) ul:not([data-type="taskList"]) {
+  list-style-type: square;
+}
+.text-doc-paper .ProseMirror ol ol {
+  list-style-type: lower-alpha;
+}
+.text-doc-paper .ProseMirror ol ol ol {
+  list-style-type: lower-roman;
+}
+
+/* TipTap wraps every list item's text in a <p>. Drop the outer paragraph
+   margins inside <li> (matching taskList below) so adjacent items keep a
+   tight, scannable rhythm instead of double vertical gaps, while keeping a
+   subtle step between items and between multiple paragraphs in one item. */
+.text-doc-paper .ProseMirror li > p {
+  margin: 0;
+}
+.text-doc-paper .ProseMirror li > p + p,
+.text-doc-paper .ProseMirror ul[data-type="taskList"] li > div > p + p {
+  margin-top: 0.35em;
+}
+.text-doc-paper .ProseMirror ul:not([data-type="taskList"]) > li + li,
+.text-doc-paper .ProseMirror ol > li + li,
+.text-doc-paper .ProseMirror ul[data-type="taskList"] > li + li {
+  margin-top: 0.2em;
+}
+
+/* Nested lists sit inside a parent <li> (or a taskItem's content <div>):
+   strip the top-level 0.7em vertical margin so sublists attach closely to
+   their parent item without leaving holes above or below. */
+.text-doc-paper .ProseMirror li > ul,
+.text-doc-paper .ProseMirror li > ol,
+.text-doc-paper .ProseMirror ul[data-type="taskList"] li > div > ul,
+.text-doc-paper .ProseMirror ul[data-type="taskList"] li > div > ol {
+  margin: 0.2em 0 0;
+}
+
 /* Horizontal rule: had no styling at all. A browser's own UA default relies
    on its own implicit margin for spacing, which the global `* { margin: 0 }`
    reset here zeroes out, squashing it flush against its neighbors; its
@@ -2299,7 +2352,11 @@ button.text-doc-callout-icon:focus-visible {
   align-items: center;
 }
 
-.text-doc-bubble-link-input {
+/* UiInput's scoped base rule (.ui-input[data-v-…], 0-2-0) outranks a lone
+   class selector; assert the link input styles at 0-3-0 (0-4-0 for focus) so
+   border-radius, font-size, glass surface and focus ring survive. */
+.text-doc-bubble-link-input,
+.text-doc-bubble-link-form .ui-input.text-doc-bubble-link-input {
   width: 220px;
   height: 30px;
   padding: 0 8px;
@@ -2310,11 +2367,13 @@ button.text-doc-callout-icon:focus-visible {
   font: inherit;
 }
 
-.text-doc-bubble-link-input::placeholder {
+.text-doc-bubble-link-input::placeholder,
+.text-doc-bubble-link-form .ui-input.text-doc-bubble-link-input::placeholder {
   color: var(--ui-text-muted);
 }
 
-.text-doc-bubble-link-input:focus-visible {
+.text-doc-bubble-link-input:focus-visible,
+.text-doc-bubble-link-form .ui-input.text-doc-bubble-link-input:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 1px;
 }
@@ -2829,7 +2888,8 @@ button.text-doc-callout-icon:focus-visible {
     gap: 12px;
   }
 
-  .text-doc-link-sheet-input {
+  .text-doc-link-sheet-input,
+  .text-doc-link-sheet-form .ui-input.text-doc-link-sheet-input {
     min-height: 44px;
     padding: 0 12px;
     border: 1px solid var(--ui-border);
@@ -2839,7 +2899,8 @@ button.text-doc-callout-icon:focus-visible {
     font-size: 15px;
   }
 
-  .text-doc-link-sheet-input:focus-visible {
+  .text-doc-link-sheet-input:focus-visible,
+  .text-doc-link-sheet-form .ui-input.text-doc-link-sheet-input:focus-visible {
     outline: 2px solid var(--ui-focus);
     outline-offset: 1px;
   }

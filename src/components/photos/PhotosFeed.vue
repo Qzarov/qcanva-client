@@ -28,6 +28,8 @@ import {
   type SortKey,
   type SortSpec,
 } from '../../api/photos';
+import { largerPictureUrl } from '../../dashboard/larger-picture';
+import FormatPreview from '../dashboard/FormatPreview.vue';
 import { driveApi, formatFileSize, resolveDownloadUrl, withInlineParam } from '../../api/drive';
 import {
   getLocalPreview,
@@ -246,6 +248,9 @@ const thumbs = shallowReactive(new Map<string, string | null>());
 const thumbFetching = new Set<string>();
 const thumbFailed = shallowReactive(new Set<string>());
 const thumbFallbackHashes = new Set<string>();
+/** Larger pictures of the tiles, laid over the small ones; `null` = there is none. */
+const largerThumbs = shallowReactive(new Map<string, string | null>());
+const largerFetching = new Set<string>();
 const thumbGrantVersion = ref(0);
 let firstScreenReadyEmitted = false;
 let visibleTaskItems = new Map<string, FeedItem>();
@@ -320,6 +325,10 @@ const rowHeight = computed(() => {
   }
   return prefs.photoTileH.value;
 });
+
+/** The hub's small picture is 250 pixels on its shorter side; a wall that shows it twice as large needs the next size. */
+const SMALL_THUMB_PX = 250;
+const softWall = computed(() => rowHeight.value * (window.devicePixelRatio || 1) > SMALL_THUMB_PX * 2);
 
 const effectiveOverscan = computed(() =>
   Math.max(160, Math.min(440, Math.round(Math.max(rowHeight.value, effectiveMinRowHeight.value) * 2.4))),
@@ -2171,6 +2180,7 @@ async function refresh(): Promise<void> {
     resetYandexStatusState();
     thumbFailed.clear();
     thumbFallbackHashes.clear();
+    largerThumbs.clear();
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     syncExternalFeed(wasExternalReady);
@@ -2229,6 +2239,7 @@ async function refresh(): Promise<void> {
     failed.clear();
     thumbFailed.clear();
     thumbFallbackHashes.clear();
+    largerThumbs.clear();
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     status.value = 'ready';
@@ -2906,6 +2917,9 @@ function syncThumbScheduler(
     now,
   });
   requestGrantedThumbs();
+  if (softWall.value && Math.abs(velocityPxPerMs) < LARGER_MAX_VELOCITY) {
+    for (const item of nextItems.values()) requestLargerThumb(item);
+  }
 }
 
 function onThumbBeforeUnmount(vnode: { el?: unknown }): void {
@@ -2928,14 +2942,56 @@ function syncCompletedTileImgs(): void {
     const fileId = el.closest('[data-file-id]')?.getAttribute('data-file-id');
     if (!fileId || loadedTileImgIds.has(fileId)) continue;
     markTileImgLoaded(fileId);
+    const item = visibleTaskItems.get(fileId) ?? findItem(fileId);
+    if (item) requestLargerThumb(item);
     thumbScheduler.onLoaded(fileId);
     anyLoaded = true;
   }
   if (anyLoaded) checkFirstScreenReady();
 }
 
+/** Tiles that fly by do not need it. */
+const LARGER_MAX_VELOCITY = 1.5;
+
+function setLargerThumb(fileId: string, url: string | null): void {
+  largerThumbs.set(fileId, url);
+  if (largerThumbs.size > MAX_LOADED_TILE_IMG_IDS) largerThumbs.delete(largerThumbs.keys().next().value as string);
+}
+
+/** Only after the small one: the first screen must not wait for the larger pictures. */
+function requestLargerThumb(item: FeedItem): void {
+  const { fileId, hash } = item;
+  if (!softWall.value || largerThumbs.has(fileId) || largerFetching.has(fileId) || !loadedTileImgIds.has(fileId)) return;
+  if (isExternalOnlyThumb(item)) {
+    const small = thumbSrcFor(item);
+    setLargerThumb(fileId, small && largerPictureUrl(small));
+    return;
+  }
+  if (!item.processed || isPhotosMock()) return;
+  largerFetching.add(fileId);
+  renditionUrl(hash, 'preview')
+    .then((url) => setLargerThumb(fileId, url), () => undefined)
+    .finally(() => largerFetching.delete(fileId));
+}
+
+function onLargerThumbError(item: FeedItem): void {
+  invalidateRenditionToken(item.hash);
+  setLargerThumb(item.fileId, null);
+}
+
+watch(softWall, (now) => {
+  if (!now) return;
+  for (const item of visibleTaskItems.values()) requestLargerThumb(item);
+});
+
+/** T-045: show vector format tile for unprocessed/failed gallery items instead of an empty gray box. */
+function showGalleryFormatFallback(item: FeedItem): boolean {
+  return isThumbUnavailable(item);
+}
+
 function onThumbLoad(_e: Event, item: FeedItem): void {
   markTileImgLoaded(item.fileId);
+  requestLargerThumb(item);
   thumbScheduler.onLoaded(item.fileId);
   checkFirstScreenReady();
 }
@@ -3488,6 +3544,7 @@ watch(
     wasExternalReady = false;
     thumbFailed.clear();
     thumbFallbackHashes.clear();
+    largerThumbs.clear();
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     resetReachEndGuard();
@@ -3508,6 +3565,7 @@ watch(
       } else {
         thumbFailed.clear();
         thumbFallbackHashes.clear();
+        largerThumbs.clear();
         visibleTaskItems = new Map();
         thumbScheduler.reset();
         syncExternalFeed(false);
@@ -3518,6 +3576,7 @@ watch(
     wasExternalReady = false;
     thumbFailed.clear();
     thumbFallbackHashes.clear();
+    largerThumbs.clear();
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     keptAnchor = null;
@@ -4067,12 +4126,32 @@ onBeforeUnmount(() => {
                   @transitionend="onThumbTransitionEnd($event, tl.item)"
                   @vue:before-unmount="onThumbBeforeUnmount"
                 />
+                <img
+                  v-if="softWall && largerThumbs.get(tl.item.fileId)"
+                  class="pf-larger"
+                  :src="largerThumbs.get(tl.item.fileId) ?? undefined"
+                  :referrerpolicy="tileNoReferrer(tl.item) ? 'no-referrer' : undefined"
+                  alt=""
+                  aria-hidden="true"
+                  draggable="false"
+                  decoding="async"
+                  @load="($event.target as HTMLElement).classList.add('is-loaded')"
+                  @error="onLargerThumbError(tl.item)"
+                />
                 <div
                   v-if="!settledTileImgIds.has(tl.item.fileId)"
                   class="pf-nothumb"
                   :style="tilePlaceholderStyle(tl.item)"
                   :title="isThumbUnavailable(tl.item) ? t('photosThumbUnavailable') : undefined"
-                ></div>
+                >
+                  <FormatPreview
+                    v-if="showGalleryFormatFallback(tl.item)"
+                    :name="tl.item.name"
+                    :kind="tl.item.kind"
+                    :mime="tl.item.mime"
+                    compact
+                  />
+                </div>
                 <button
                   v-if="showCheckmarks"
                   type="button"
@@ -4717,7 +4796,21 @@ onBeforeUnmount(() => {
 .pf-img.is-loaded {
   opacity: 1;
 }
-.pf-tile:hover:not(.is-checked) .pf-img {
+.pf-larger {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 200ms ease, transform 0.15s ease, filter 0.15s ease;
+  pointer-events: none;
+}
+.pf-larger.is-loaded {
+  opacity: 1;
+}
+.pf-tile:hover:not(.is-checked) :is(.pf-img, .pf-larger) {
   filter: brightness(1.05);
 }
 .pf-nothumb {
@@ -4758,7 +4851,8 @@ onBeforeUnmount(() => {
   animation: pf-shimmer 1.6s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .pf-img {
+  .pf-img,
+  .pf-larger {
     transition: none;
   }
   .pf-feed-skeleton-tile {
@@ -4800,8 +4894,8 @@ onBeforeUnmount(() => {
   outline-offset: -3px;
   z-index: 3;
 }
-.pf-tile.is-checked .pf-img,
-.pf-tile.sel .pf-img {
+.pf-tile.is-checked :is(.pf-img, .pf-larger),
+.pf-tile.sel :is(.pf-img, .pf-larger) {
   transform: scale(0.93);
   border-radius: 3px;
 }

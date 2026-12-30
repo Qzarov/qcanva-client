@@ -15,6 +15,7 @@ import {
 } from '../../composables/usePinchGridZoom';
 import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
+import FormatPreview from '../dashboard/FormatPreview.vue';
 import { formatDuration } from './groupTitle';
 
 type SearchGridItem = FeedItem & {
@@ -329,7 +330,14 @@ onBeforeUnmount(() => {
             loading="lazy"
             @error="onImgError(item)"
           />
-          <span v-else class="sg-nothumb" :title="t('photosThumbUnavailable')"></span>
+          <span v-else class="sg-nothumb" :title="t('photosThumbUnavailable')">
+            <FormatPreview
+              :name="item.name"
+              :kind="item.kind"
+              :mime="item.mime"
+              compact
+            />
+          </span>
           <span v-if="item.favorite" class="sg-fav" :title="t('photosFavorite')">♥</span>
           <span v-if="item.kind === 'video'" class="sg-badge">▶ {{ formatDuration(item.durationSec) }}</span>
         </button>
