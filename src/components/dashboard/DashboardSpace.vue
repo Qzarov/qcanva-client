@@ -305,7 +305,7 @@
               @dragend="onFeedDragEnd"
             >
               <TileBody :kind="item.kind" :name="item.name || t('untitled')" :template-type="templateType(item)" :lazy="longWall">
-                <template #page><ResourceThumb :kind="thumbKind(item)" :id="item.id!" :version="item.updatedAt" /></template>
+                <template #page><ResourceThumb :kind="thumbKind(item)" :id="item.id!" :version="item.updatedAt" :title="item.name" :template-type="templateType(item)" /></template>
                 <template #name><span class="q-tile-text card-title-text" :title="item.name">{{ item.name || t('untitled') }}</span></template>
                 <template #meta><span class="space-tile-meta">{{ objectMeta(item) }}</span></template>
               </TileBody>
@@ -363,9 +363,9 @@
                 </template>
                 <template #page>
                   <span v-if="previewOf(item)" class="resource-thumb resource-thumb-loaded" aria-hidden="true">
-                    <img :src="previewOf(item)!" alt="" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-space-preview @error="onPreviewError(item)" />
+                    <TilePicture :key="previewOf(item)!" :src="previewOf(item)!" data-space-preview @error="onPreviewError(item)" />
                   </span>
-                  <FormatPreview v-else :name="item.name" />
+                  <FormatPreview v-else :name="item.name" :kind="isMarkdown(item) ? 'text-document' : 'file'" :mime="item.mime" />
                 </template>
                 <template #name><span class="q-tile-text card-title-text folder-file-name" :title="item.name">{{ displayFileName(item.name) }}</span></template>
                 <template #meta><span class="space-tile-meta">{{ objectMeta(item) }}</span></template>
@@ -512,6 +512,7 @@ import { useFolderCovers } from '../../composables/useFolderCovers';
 import { learnSpaceSources } from '../../dashboard/space-sources';
 import { allFolderItems, allSpaceItems, mapDriveItemToSpaceFeedItem, useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
 import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
+import { addInSteps, spaceAddPartialText, spaceAddReason, spaceCreatedEmptyText, type SpaceAddStep } from '../../composables/spaceAdd';
 import { useI18n } from '../../composables/useI18n';
 import {
   compareSpaceFeed,
@@ -557,6 +558,7 @@ import FileTypeIcon from './FileTypeIcon.vue';
 import FormatPreview from './FormatPreview.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import TileBody from './TileBody.vue';
+import TilePicture from './TilePicture.vue';
 import SpaceFolderDialog from './SpaceFolderDialog.vue';
 import YandexFolderPicker from './YandexFolderPicker.vue';
 import type { MediaViewerItem } from './DashboardMediaViewer.vue';
@@ -2691,29 +2693,27 @@ async function onCtxAddToAlbum(albumId: string | undefined): Promise<void> {
       return;
     }
   }
-  try {
-    if (fileIds.length || yandexPaths.length || resources.length) {
-      if (!yandexPaths.length && !resources.length) {
-        await spacesApi.addItems(targetAlbumId, fileIds);
-      } else {
-        await spacesApi.addItems(targetAlbumId, {
-          ...(fileIds.length ? { fileIds } : {}),
-          ...(yandexPaths.length ? { yandexPaths } : {}),
-          ...(resources.length ? { resources } : {}),
-        });
-      }
-    }
-    if (folderId) {
-      await spacesApi.addQspaceFolder(targetAlbumId, folderId);
-    }
-    if (yandexFolderPath) {
-      await spacesApi.addYandexFolder(targetAlbumId, yandexFolderPath);
-    }
-    emit('feedback', 'success', t('explorerAddToAlbum'));
-    void loadSpaces(true);
-  } catch (err) {
-    emit('feedback', 'error', errorText(err, t('spaceActionFailed')));
+  const target = targetAlbumId;
+  const items = fileIds.length + yandexPaths.length + resources.length;
+  const steps: SpaceAddStep[] = [];
+  if (items) {
+    steps.push({ count: items, run: () => (!yandexPaths.length && !resources.length
+      ? spacesApi.addItems(target, fileIds)
+      : spacesApi.addItems(target, {
+        ...(fileIds.length ? { fileIds } : {}),
+        ...(yandexPaths.length ? { yandexPaths } : {}),
+        ...(resources.length ? { resources } : {}),
+      })) });
   }
+  if (folderId) steps.push({ count: 1, run: () => spacesApi.addQspaceFolder(target, folderId) });
+  if (yandexFolderPath) steps.push({ count: 1, run: () => spacesApi.addYandexFolder(target, yandexFolderPath) });
+  const { added, failed, error } = await addInSteps(steps);
+  const created = !albumId;
+  if (!failed) emit('feedback', 'success', t('explorerAddToAlbum'));
+  else if (added) emit('feedback', 'error', spaceAddPartialText(added, failed, spaceAddReason(error, t), t));
+  else if (created) emit('feedback', 'error', spaceCreatedEmptyText(spaceAddReason(error, t), t));
+  else emit('feedback', 'error', errorText(error, t('spaceActionFailed')));
+  if (added || created) void loadSpaces(true);
 }
 
 async function onCtxRemoveFromAlbum(): Promise<void> {

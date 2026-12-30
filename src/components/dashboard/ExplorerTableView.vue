@@ -163,7 +163,7 @@
           <Video v-else-if="isVideoRow(entry.row)" :size="16" />
           <ImageIcon v-else-if="isImageRow(entry.row)" :size="16" />
           <ResourceIcon v-else-if="isMarkdownRow(entry.row)" kind="text-document" :size="16" />
-          <FileIcon v-else :size="16" />
+          <FileTypeIcon v-else :name="entry.row.name" :size="16" />
         </span>
         <span class="exp-name-text" :title="entry.row.name">{{ isMarkdownRow(entry.row) ? displayFileName(entry.row.name) : entry.row.name }}</span>
       </span>
@@ -257,7 +257,7 @@ export interface ExplorerTableRow<T = unknown> {
 
 <script setup lang="ts">
 import { computed, ref, useSlots, watch } from 'vue';
-import { File as FileIcon, Folder, Image as ImageIcon, MoreHorizontal, Video } from '@lucide/vue';
+import { Folder, Image as ImageIcon, MoreHorizontal, Video } from '@lucide/vue';
 import SpaceIcon from '../SpaceIcon.vue';
 import { formatFileSize, getFileExtension } from '../../api/drive';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
@@ -269,6 +269,7 @@ import { formatFileDateTime } from '../../dashboard/file-info';
 import { displayFileName, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 import ResourceIcon from '../ResourceIcon.vue';
+import FileTypeIcon from './FileTypeIcon.vue';
 
 const props = withDefaults(defineProps<{
   rows: ReadonlyArray<ExplorerTableRow>;

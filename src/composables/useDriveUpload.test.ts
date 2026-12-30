@@ -208,3 +208,30 @@ describe('useDriveUpload client preview hook', () => {
     );
   });
 });
+
+describe('useDriveUpload while the hub drops its copy', () => {
+  it('shows the sentence with a retry that uploads the same file again', async () => {
+    vi.clearAllMocks();
+    resetUploadConflictDialogs();
+    vi.mocked(driveApi.checkUploadConflicts).mockResolvedValue({ conflicts: [] });
+    vi.mocked(driveApi.uploadFile).mockReset();
+    const busy = Object.assign(new Error('Q Hub сейчас освобождает место'), { status: 503, body: { code: 'hub_drop_in_progress' } });
+    vi.mocked(driveApi.uploadFile)
+      .mockImplementationOnce(() => ({ promise: Promise.reject(busy), abort: vi.fn() }))
+      .mockImplementationOnce(() => ({ promise: Promise.resolve({ items: [] }), abort: vi.fn() }));
+    const loadCurrentFolder = vi.fn().mockResolvedValue(undefined);
+    const { uploads, handleFilesUpload } = useDriveUpload({ folderId: computed(() => 'folder-1'), loadCurrentFolder });
+    const file = new File(['x'], 'x.txt');
+
+    await handleFilesUpload([file]);
+    expect(uploads.value[0]?.status).toBe('error');
+    expect(uploads.value[0]?.errorMessage).toBe(busy.message);
+    expect(driveApi.uploadFile).toHaveBeenCalledTimes(1);
+
+    uploads.value[0]!.retry!();
+    await vi.waitFor(() => expect(uploads.value[0]?.status).toBe('done'));
+    expect(uploads.value[0]?.retry).toBeUndefined();
+    expect(vi.mocked(driveApi.uploadFile).mock.calls[1]?.slice(0, 2)).toEqual(['folder-1', file]);
+    expect(loadCurrentFolder).toHaveBeenCalledTimes(2);
+  });
+});

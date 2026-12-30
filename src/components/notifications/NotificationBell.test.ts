@@ -177,4 +177,17 @@ describe('NotificationBell', () => {
     expect(row.find('[data-notification-accept]').exists()).toBe(true);
     row.unmount();
   });
+
+  it('says why the hub refused to approve a request for a folder it does not keep', async () => {
+    const { ApiError } = await import('../../api/client');
+    const { useToast } = await import('../../composables/useToast');
+    actMock.mockRejectedValueOnce(new ApiError(409, 'Q Hub rule', { code: 'hub_rule_active' }));
+    const wrapper = mount(NotificationBell, { attachTo: document.body });
+    await wrapper.get('[data-notification-bell]').trigger('click');
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>('[data-notification-approve="n-req"]')?.click();
+    await flushPromises();
+    expect(useToast().toasts.value.map((toast) => [toast.type, toast.message])).toContainEqual(['error', 'Q Hub rule']);
+    wrapper.unmount();
+  });
 });

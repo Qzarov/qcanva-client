@@ -1,6 +1,7 @@
 package pro.qzarov.qcanva.notifications
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -105,6 +106,26 @@ object NotificationPoster {
         } catch (e: SecurityException) {
             Log.w(TAG, "Notification post rejected by permission check", e)
             false
+        }
+    }
+
+    /** The posted notification stays, with its buttons, and its text becomes [reason]. */
+    fun showRefusal(context: Context, notificationId: String, reason: String) {
+        val appContext = context.applicationContext
+        if (!canPostNotifications(appContext)) return
+        val manager = appContext.getSystemService(NotificationManager::class.java) ?: return
+        val id = notificationIntId(notificationId)
+        try {
+            val posted = manager.activeNotifications
+                .firstOrNull { it.tag == NOTIFICATION_TAG && it.id == id } ?: return
+            val updated = Notification.Builder.recoverBuilder(appContext, posted.notification)
+                .setContentText(reason)
+                .setStyle(Notification.BigTextStyle().bigText(reason))
+                .setOnlyAlertOnce(true)
+                .build()
+            manager.notify(NOTIFICATION_TAG, id, updated)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to show why the action was refused", e)
         }
     }
 

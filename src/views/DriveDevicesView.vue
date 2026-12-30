@@ -15,10 +15,11 @@ import DriveDeviceRemoveDialog from '../components/DriveDeviceRemoveDialog.vue';
 import DrivePhoneStorage from '../components/DrivePhoneStorage.vue';
 import StorageControl from '../components/storage-control/StorageControl.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
-import { useI18n } from '../composables/useI18n';
+import { useI18n, type MessageKey } from '../composables/useI18n';
 import { usePhoneNode } from '../composables/usePhoneNode';
 import { useToast } from '../composables/useToast';
 import { isDesktop, isStorageControlEnabled } from '../desktop/bridge';
+import { heldOnlyHereText } from '../desktop/heldFolders';
 import { localLink } from '../desktop/localLink';
 import { useLocalNode } from '../desktop/useLocalNode';
 import {
@@ -38,7 +39,8 @@ import {
   type FolderSyncStatus,
   type TopFolderStatus,
 } from '../utils/deviceStatus';
-import { buildSafetyNotices } from '../utils/safetySummary';
+import { buildSafetyNotices, keptOnYandex } from '../utils/safetySummary';
+import { hubTellsYandex, ruledYandex, type RuledYandex } from '../storage-control/yandexFolders';
 
 const props = defineProps<{
   /** Inside Settings (the Devices section): no page header or scroll of its own. */
@@ -251,6 +253,12 @@ const notices = computed(() => {
     devices: devices.value,
     isAdmin: isAdmin(),
     pendingSince: (id) => pendingSeen.get(id)?.since,
+    // Known only on the computer itself; other devices and the web do not learn of it.
+    held: heldHere.value,
+    belowRequired: safetyFolders.value
+      ? safetyFolders.value.reduce((n, f) => n + (f.belowRequiredFiles ?? 0), 0)
+      : null,
+    ruledYandex: ruledForNotices.value,
   });
 });
 
@@ -391,6 +399,78 @@ async function loadSafety() {
 const safetyFolders = ref<DriveSafetyFolderItem[] | null>(null);
 let safetyFoldersMissing = false;
 const hubFoldersExpanded = ref(false);
+/** Which folders are under «не на Q Hub» and what of theirs has not reached Yandex; null: not known. */
+const ruled = ref<RuledYandex | null>(null);
+
+/** The numbers the last answer of the map was asked for. */
+const ruledFor = ref('');
+let ruledSeq = 0;
+// Two equally sized folders can exchange a rule without changing any of the summary's counts.
+const RULE_MAP_TTL_MS = 60_000;
+const ruledMapUntil = ref(0);
+const ruledLabelIds = computed(() => {
+  const ids = new Set<string>();
+  if (!safety.value || !keptOnYandex(safety.value).files) return ids;
+  for (const f of safetyFolders.value ?? []) {
+    if (f.folderId !== null && f.externalProvider === 'yandex' && f.yandexUnconfirmedFiles === 0
+      && (f.yandexConfirmedFiles ?? 0) > 0 && f.onHubFiles < f.files) ids.add(f.folderId);
+  }
+  return ids;
+});
+
+/**
+ * The questions the summary leaves to the storage map: how much of what has not reached Yandex is under the
+ * rule, and which folder cards may say «On Yandex Disk». '' when there is none.
+ */
+const ruledQuestion = computed(() => {
+  const s = safety.value;
+  if (!s) return '';
+  const unsent = s.deviceOnlyFiles && (s.yandexUnconfirmedRuledFiles == null || s.yandexUnconfirmedRuledBytes == null) ? s.yandexUnconfirmedFiles ?? 0 : 0;
+  const labels = [...ruledLabelIds.value].sort();
+  return unsent || labels.length ? JSON.stringify([s.deviceOnlyFiles, unsent, s.yandexOffHubFiles, labels]) : '';
+});
+
+/** Keep warnings across failed refreshes, but never use an expired map to promise a cloud copy. */
+async function loadRuledYandex() {
+  const question = ruledQuestion.value;
+  if (!question) {
+    ++ruledSeq;
+    ruled.value = null;
+    ruledFor.value = '';
+    return;
+  }
+  if (question === ruledFor.value && Date.now() < ruledMapUntil.value) return;
+  const seq = ++ruledSeq;
+  try {
+    const map = (await driveApi.getStorageMap()).folders ?? [];
+    if (seq !== ruledSeq || question !== ruledQuestion.value || !hubTellsYandex(map)) return;
+    ruled.value = ruledYandex(map);
+    ruledFor.value = question;
+    ruledMapUntil.value = Date.now() + RULE_MAP_TTL_MS;
+  } catch {
+    // Try again on the next refresh.
+  }
+}
+
+/** What the safety block may use: a warning stays while the map is silent, an old «none» does not. */
+const ruledForNotices = computed(() => {
+  const s = safety.value;
+  // Current hubs count the exact intersection. The per-device totals cover
+  // all Yandex folders, so use them only when the two sets coincide.
+  if (s?.yandexUnconfirmedRuledFiles != null && s.yandexUnconfirmedRuledBytes != null) {
+    const files = s.yandexUnconfirmedRuledFiles;
+    const bytes = s.yandexUnconfirmedRuledBytes;
+    const devices = files > 0 && files === s.yandexUnconfirmedFiles
+      ? (s.yandexDevices ?? []).filter((d) => d.yandexUnconfirmedFiles > 0).map((d) => ({
+        nodeId: d.nodeId, files: d.yandexUnconfirmedFiles, bytes: d.yandexUnconfirmedBytes,
+      }))
+      : [];
+    return { files, bytes, devices };
+  }
+  if (!s?.deviceOnlyFiles || !s.yandexUnconfirmedFiles) return null;
+  const current = ruledFor.value === ruledQuestion.value && now.value < ruledMapUntil.value;
+  return ruled.value && (ruled.value.files > 0 || current) ? ruled.value : null;
+});
 
 /** Top-level folders and root files status on the hub itself. 404 on older hubs hides the column. */
 async function loadSafetyFolders() {
@@ -398,6 +478,7 @@ async function loadSafetyFolders() {
   try {
     const res = await driveApi.getSafetyFolders();
     safetyFolders.value = res.folders;
+
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
       safetyFoldersMissing = true;
@@ -413,22 +494,36 @@ const hubStoresText = computed(() => {
     .replace('{size}', formatBytes(safety.value.onHub.bytes));
 });
 
-const hubIsAllOnServer = computed(() => {
-  if (!safety.value) return true;
-  return safety.value.onHub.files >= safety.value.files;
+/** Files that should be on the server and are not: those kept off Q Hub by a rule are not among them. */
+const hubMissing = computed(() => {
+  const s = safety.value;
+  if (!s) return { files: 0, bytes: 0 };
+  return {
+    files: Math.max(0, s.files - s.onHub.files - (s.deviceOnlyFiles ?? 0) - keptOnYandex(s).files),
+    bytes: Math.max(0, s.bytes - s.onHub.bytes - (s.deviceOnlyBytes ?? 0) - keptOnYandex(s).bytes),
+  };
 });
+
+const hubIsAllOnServer = computed(() => hubMissing.value.files === 0);
 
 const hubStateText = computed(() => {
   if (!safety.value) return '';
+  const words = (key: MessageKey, files: number, bytes: number) => t(key)
+    .replace('{files}', formatFiles(files, locale.value, t))
+    .replace('{n}', formatFiles(files, locale.value, t))
+    .replace('{size}', formatBytes(bytes));
+  const off = safety.value.deviceOnlyFiles ?? 0;
+  const offBytes = safety.value.deviceOnlyBytes ?? 0;
+  const kept = keptOnYandex(safety.value);
   if (hubIsAllOnServer.value) {
-    return t('cupHubStateAll');
+    if (kept.files && !off) return words('cupHubStateAllButYandex', kept.files, kept.bytes);
+    if (!kept.files) return off ? words('cupHubStateAllButOff', off, offBytes) : t('cupHubStateAll');
   }
-  const n = Math.max(0, safety.value.files - safety.value.onHub.files);
-  const missingBytes = Math.max(0, safety.value.bytes - safety.value.onHub.bytes);
-  return t('cupHubStateMissing')
-    .replace('{files}', formatFiles(n, locale.value, t))
-    .replace('{n}', formatFiles(n, locale.value, t))
-    .replace('{size}', formatBytes(missingBytes));
+  return [
+    hubIsAllOnServer.value ? '' : words('cupHubStateMissing', hubMissing.value.files, hubMissing.value.bytes),
+    off ? words('cupHubStateOff', off, offBytes) : '',
+    kept.files ? words('cupHubStateYandex', kept.files, kept.bytes) : '',
+  ].filter(Boolean).join('. ');
 });
 
 const sortedHubFolders = computed(() => {
@@ -441,8 +536,16 @@ const sortedHubFolders = computed(() => {
   return root ? [root, ...others] : others;
 });
 
+/** «On Yandex Disk»: a connected folder under «не на Q Hub» with nothing left to reach Yandex, as the hub says. */
+function arrivedOnYandex(folder: DriveSafetyFolderItem): boolean {
+  return folder.folderId !== null && ruledLabelIds.value.has(folder.folderId)
+    && ruledFor.value === ruledQuestion.value && now.value < ruledMapUntil.value
+    && ruled.value?.folderIds.has(folder.folderId) === true;
+}
+
 function hubFolderStatusLabel(folder: DriveSafetyFolderItem): string {
   const status = hubFolderStatus(folder);
+  if (arrivedOnYandex(folder) && (status === 'partial' || status === 'none')) return t('cupHubFolderYandex');
   switch (status) {
     case 'empty':
       return t('cupHubFolderEmpty');
@@ -524,6 +627,8 @@ async function loadDevices(silent: boolean) {
     // Folders are loaded once; a failed load is retried with the next refresh.
     if (silent && topFoldersFailed.value) void loadTopFolders();
     const [list] = await Promise.all([driveApi.listDevices(), loadSafety(), loadSafetyFolders()]);
+    // Not awaited: the page does not wait for it.
+    void loadRuledYandex();
     now.value = Date.now();
     trackPending(list, now.value);
     devices.value = list.filter((d) => !removedIds.value.has(d.id));
@@ -575,9 +680,17 @@ function askRemove(device: DriveDevice) {
 /** Files that exist only on this device, from the safety summary the page already has. */
 const removingOnlyHere = computed(() => {
   const id = removing.value?.id;
-  const entry = id ? safety.value?.notOnHub.devices.find((d) => d.nodeId === id && d.files > 0) : null;
-  return entry ? { files: entry.files, bytes: entry.bytes } : null;
+  const entry = id ? safety.value?.notOnHub.devices.find((d) => d.nodeId === id) : null;
+  if (!entry) return null;
+  const files = entry.files + (entry.offHubOnlyHereFiles ?? 0);
+  return files > 0 ? { files, bytes: entry.bytes + (entry.offHubOnlyHereBytes ?? 0) } : null;
 });
+
+/** Folders held back on this computer (only it knows of them). */
+const heldHere = computed(() => (localNode && localNode.ownership.value === 'own' ? localNode.held?.value ?? [] : []));
+const removingHeldText = computed(() => (removing.value && removing.value.id === localNode?.nodeId.value
+  ? heldOnlyHereText(heldHere.value, t)
+  : ''));
 
 function closeRemove(afterRemoval = false) {
   const id = removing.value?.id;
@@ -1063,6 +1176,8 @@ onBeforeUnmount(() => {
       v-if="removing"
       :device="removing"
       :only-here="removingOnlyHere"
+      :held-text="removingHeldText"
+      :kept-off="safety ? safety.deviceOnlyFiles ?? 0 : null"
       :online="online(removing)"
       @close="closeRemove()"
       @removed="onRemoved"

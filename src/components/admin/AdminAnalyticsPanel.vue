@@ -20,7 +20,7 @@
         <div class="admin-card stat-card"><div class="stat-value">{{ report.users.active7 }}</div><div class="stat-label">{{ t('analyticsActive7') }}</div></div>
         <div class="admin-card stat-card"><div class="stat-value">{{ report.users.active30 }}</div><div class="stat-label">{{ t('analyticsActive30') }}</div></div>
         <div class="admin-card stat-card"><div class="stat-value" data-analytics-revenue>{{ formatPrice(report.revenue.monthlyCents) }}</div><div class="stat-label">{{ t('analyticsMonthly') }}</div></div>
-        <div class="admin-card stat-card"><div class="stat-value">{{ formatFileSize(report.usage.storageBytes) }}</div><div class="stat-label">{{ t('planStorage') }}</div></div>
+        <div class="admin-card stat-card"><div class="stat-value">{{ formatFileSize(report.usage.storageBytes) }}</div><div class="stat-label">{{ t(onHub ? 'planStorageOnHub' : 'planStorage') }}</div></div>
         <div class="admin-card stat-card"><div class="stat-value">{{ report.usage.resources }}</div><div class="stat-label">{{ t('planResources') }}</div></div>
       </div>
 
@@ -75,7 +75,7 @@
                 <th>{{ t('adminColName') }}</th>
                 <th>{{ t('planName') }}</th>
                 <th>{{ t('planResources') }}</th>
-                <th>{{ t('planStorage') }}</th>
+                <th>{{ t(onHub ? 'planStorageOnHub' : 'planStorage') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -105,6 +105,7 @@ const { t } = useI18n();
 const days = ref<number>(30);
 const report = ref<PlanAnalytics | null>(null);
 const failed = ref(false);
+const onHub = computed(() => report.value?.usage.storageBasis === 'hub');
 
 watch(days, async (value) => {
   try {

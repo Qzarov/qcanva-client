@@ -86,13 +86,43 @@ export const BlockId = Extension.create({
         // first edit, or from the server's backfill on text_doc_outline.
         appendTransaction(transactions, _oldState, newState) {
           const byUser = transactions.some(
-            (tr) => tr.docChanged && !tr.getMeta(ySyncPluginKey)?.isChangeOrigin,
+            (tr) =>
+              tr.docChanged
+              && !tr.getMeta(ySyncPluginKey)?.isChangeOrigin
+              && !tr.getMeta('history$'),
           );
           if (!byUser) return null;
           const needing = blocksNeedingId(newState.doc);
           if (needing.length === 0) return null;
           const tr = assignBlockIds(newState.tr, needing);
-          return tr.docChanged ? tr : null;
+          if (!tr.docChanged) return null;
+
+          // Suppress ProseMirror's standalone History plugin only when Yjs
+          // Collaboration is absent. Under y-prosemirror, ySyncPlugin reads
+          // `addToHistory` from the LAST transaction in the batch and commits
+          // the whole batch with that flag — setting `addToHistory: false`
+          // there would drop the user's own Enter/split/insert from Undo.
+          if (!ySyncPluginKey.getState(newState)) {
+            tr.setMeta('addToHistory', false);
+          }
+
+          // Preserve TipTap's inputRulesPlugin undo state from the triggering
+          // transaction (e.g. typing "- " or "1. " to create a list). Without
+          // forwarding its meta, this docChanged appendTransaction immediately
+          // clears inputRulesPlugin's state and breaks Backspace-to-undo.
+          for (const plugin of newState.plugins) {
+            if (!(plugin.spec as { isInputRules?: boolean }).isInputRules) continue;
+            let inputRuleState: unknown;
+            for (const incoming of transactions) {
+              const stored = incoming.getMeta(plugin);
+              if (stored !== undefined) inputRuleState = stored;
+            }
+            if (inputRuleState !== undefined) {
+              tr.setMeta(plugin, inputRuleState);
+            }
+          }
+
+          return tr;
         },
       }),
     ];

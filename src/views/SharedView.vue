@@ -196,9 +196,12 @@
                 {{ t('sharedPageMarkdownEmpty') }}
               </div>
             </div>
+            <div v-else class="sv-single-format" data-testid="shared-single-format">
+              <FormatPreview :name="singleFileItem.name" :mime="singleFileItem.mime" />
+            </div>
             <div class="sv-single-meta">
               <FileText v-if="isMarkdownItem(singleFileItem)" :size="22" aria-hidden="true" />
-              <File v-else :size="22" aria-hidden="true" />
+              <FileTypeIcon v-else :name="singleFileItem.name" :size="22" />
               <div class="sv-single-meta-text">
                 <strong>{{ singleFileItem.name }}</strong>
                 <span v-if="singleFileItem.size !== null && singleFileItem.size !== undefined">
@@ -338,6 +341,8 @@ import {
   X,
 } from '@lucide/vue';
 import SpaceIcon from '../components/SpaceIcon.vue';
+import FileTypeIcon from '../components/dashboard/FileTypeIcon.vue';
+import FormatPreview from '../components/dashboard/FormatPreview.vue';
 import { ApiError, isAuthenticated, isPasswordAccess } from '../api/client';
 import {
   MAX_PUBLIC_TEXT_BYTES,
@@ -1058,6 +1063,14 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   border: 0;
+}
+
+.sv-single-format {
+  width: 100%;
+  height: 220px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--ui-glass-border, var(--ui-border));
 }
 
 .sv-single-meta {

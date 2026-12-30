@@ -1,8 +1,18 @@
-import { HUB_PLACE_ID, type StorageRow } from './model';
+import { HUB_PLACE_ID, maximalRows, type StorageRow } from './model';
 
 /** What fits inside a hexagon: more go behind «ещё N». */
 export const HIVE_VISIBLE_ROWS = 4;
 export const TRAY_SEARCH_FROM = 12;
+
+const NAMES = new Intl.Collator(undefined, { sensitivity: 'base' });
+/**
+ * The hive is one flat list, subfolders included: the disk-root files, then folders by name, then albums.
+ * (The rows come in the tree order of the table.)
+ */
+export function flatOrder(rows: readonly StorageRow[]): StorageRow[] {
+  const rank = (r: StorageRow) => (r.kind === 'root_files' ? 0 : r.kind === 'folder' ? 1 : 2);
+  return rows.slice().sort((a, b) => rank(a) - rank(b) || (a.kind === 'folder' ? NAMES.compare(a.name, b.name) : 0));
+}
 
 /** Rows that live in a place, the ones at risk first, then the big ones. */
 export function heldRows(rows: readonly StorageRow[], placeId: string): StorageRow[] {
@@ -31,11 +41,11 @@ export function splitHeld(held: readonly StorageRow[]): HeldSplit {
 export function confirmedShare(rows: readonly StorageRow[], placeId: string): number {
   let want = 0;
   let have = 0;
-  for (const r of rows) {
+  // Row bytes are inclusive of the subtree: count each maximal wanted subtree once (a nested `full` row under a
+  // non-`full` parent counts; one under a `full` parent is already inside it).
+  for (const r of maximalRows(rows, (x) => (placeId === HUB_PLACE_ID ? !!x.places[placeId] : x.places[placeId]?.mode === 'full'))) {
     const p = r.places[placeId];
     if (!p) continue;
-    const wanted = placeId === HUB_PLACE_ID || p.mode === 'full';
-    if (!wanted) continue;
     want += r.bytes;
     have += Math.min(r.bytes, Math.max(0, p.haveBytes ?? 0));
   }

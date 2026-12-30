@@ -888,7 +888,8 @@ describe('DriveView', () => {
 
     const mdCard = wrapper.get('[data-drive-item="file-md-1"]');
     expect(mdCard.attributes('data-file-kind')).toBe('markdown');
-    expect(mdCard.find('.drive-card-doc-mock').exists()).toBe(true);
+    expect(mdCard.find('[data-format-preview].is-unified-doc').exists()).toBe(true);
+    expect(mdCard.get('[data-file-placeholder-text]').text()).toBe('MD');
     expect(mdCard.find('[data-resource-kind="text-document"]').exists()).toBe(true);
     expect(mdCard.get('.drive-card-name').text()).toBe('Маршрут Алтай');
 
@@ -1347,10 +1348,10 @@ describe('in English', () => {
     // C1 + C6: text-document gets MD badge, unbound .md gets Документ pill, .qdoc hides extension in display name
     const mdCard = wrapper.get('[data-drive-item="file-md-1"]');
     expect(mdCard.get('.drive-kind-pill').text()).toBe('Документ');
-    expect(mdCard.get('.drive-ext-badge-doc').text()).toBe('MD');
+    expect(mdCard.get('[data-file-placeholder-text]').text()).toBe('MD');
 
     const docCard = wrapper.get('[data-drive-item="doc-item-1"]');
-    expect(docCard.get('.drive-ext-badge-doc').text()).toBe('MD');
+    expect(docCard.get('[data-file-placeholder-text]').text()).toBe('MD');
     expect(docCard.get('.drive-kind-pill').text()).toBe('Документ');
 
     const qdocCard = wrapper.get('[data-drive-item="file-qdoc-1"]');

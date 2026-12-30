@@ -100,6 +100,12 @@ pub struct AgentStatus {
     pub cleanup_until: Option<SystemTime>,
     /// Whether cleanup mode is on right now; refreshed from the wall clock by `TrayState::as_input`.
     pub cleanup_active: bool,
+    /// Folders the service holds back and does not send (`held` of the status; an older service omits it).
+    pub held_folders: usize,
+    /// Some of them may be single files: the service did not call each a folder.
+    pub held_may_be_files: bool,
+    /// A connection setting, not an error or a count of edited files.
+    pub read_only_cloud: bool,
 }
 
 impl AgentStatus {
@@ -135,6 +141,7 @@ impl AgentStatus {
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned);
         let cleanup_until = parse_cleanup_until(obj);
+        let (held_folders, held_may_be_files) = count_held(obj);
 
         Self {
             paused,
@@ -148,6 +155,11 @@ impl AgentStatus {
             root,
             cleanup_until,
             cleanup_active: false,
+            held_folders,
+            held_may_be_files,
+            read_only_cloud: obj.get("refused").and_then(Value::as_array).is_some_and(|items| {
+                items.iter().any(|item| item.get("op").and_then(Value::as_str) == Some("ReadOnlyCloud"))
+            }),
         }
     }
 
@@ -232,6 +244,47 @@ pub fn parse_iso_utc(text: &str) -> Option<SystemTime> {
     let secs = days * 86_400 + hour * 3_600 + minute * 60 + second - offset_secs;
     let secs = u64::try_from(secs).ok()?;
     Some(UNIX_EPOCH + Duration::new(secs, nanos))
+}
+
+/// Entries of `held` that name something, as the window counts them (`src/desktop/heldFolders.ts`),
+/// and whether any of them is not said to be a folder.
+fn count_held(obj: &Value) -> (usize, bool) {
+    let Some(list) = obj.get("held").and_then(Value::as_array) else {
+        return (0, false);
+    };
+    let text = |entry: &Value, key: &str| {
+        entry
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let named: Vec<&Value> = list
+        .iter()
+        .filter(|entry| {
+            !text(entry, "name").is_empty()
+                || text(entry, "path")
+                    .split(['/', '\\'])
+                    .any(|part| !part.is_empty())
+        })
+        .collect();
+    let may_be_files = named.iter().any(|entry| text(entry, "kind") != "folder");
+    (named.len(), may_be_files)
+}
+
+/// «Everything is in sync» is not true while something is held back.
+fn synced_line(held: usize, may_be_files: bool) -> String {
+    if held == 0 {
+        return "Синхронизировано".to_string();
+    }
+    let one = held % 10 == 1 && held % 100 != 11;
+    let what = match (one, may_be_files) {
+        (true, false) => "папки",
+        (false, false) => "папок",
+        (true, true) => "папки или файла",
+        (false, true) => "папок и файлов",
+    };
+    format!("Синхронизировано, кроме {held} {what}")
 }
 
 fn parse_pause_code(obj: &Value) -> Option<String> {
@@ -917,7 +970,11 @@ pub fn derive(input: &TrayInput) -> TrayView {
     // 7. Idle / synced
     TrayView {
         icon: TrayIcon::Ok,
-        line: "Синхронизировано".to_string(),
+        line: if input.status.held_folders == 0 && input.status.read_only_cloud {
+            "Есть папки только для чтения. Изменения в них остаются на устройстве".to_string()
+        } else {
+            synced_line(input.status.held_folders, input.status.held_may_be_files)
+        },
         pause: PauseItem::Pause,
         open_folder,
     }
@@ -2165,5 +2222,91 @@ mod tests {
         assert_eq!(derive(&state.as_input(now)).icon, TrayIcon::Cleanup);
         state.apply_event(&serde_json::json!({ "event": "cleanup_changed", "cleanup_until": null }), now);
         assert_eq!(derive(&state.as_input(now)).icon, TrayIcon::Ok);
+    }
+}
+
+#[cfg(test)]
+mod held_folder_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn view(status: Value) -> TrayView {
+        let mut input = TrayInput::synced(Instant::now());
+        input.status = AgentStatus::from_status_json(&status);
+        derive(&input)
+    }
+
+    fn held(n: usize) -> Value {
+        let list: Vec<Value> = (0..n)
+            .map(|i| json!({ "name": format!("П{i}"), "path": format!("Общее/П{i}"), "code": "folder_shared", "kind": "folder" }))
+            .collect();
+        json!({ "held": list })
+    }
+
+    #[test]
+    fn synced_line_names_the_held_folders() {
+        for (n, line) in [
+            (1, "Синхронизировано, кроме 1 папки"),
+            (2, "Синхронизировано, кроме 2 папок"),
+            (5, "Синхронизировано, кроме 5 папок"),
+            (11, "Синхронизировано, кроме 11 папок"),
+            (21, "Синхронизировано, кроме 21 папки"),
+        ] {
+            assert_eq!(view(held(n)).line, line, "{n}");
+        }
+        assert_eq!(
+            view(json!({ "status": held(1) })).line,
+            "Синхронизировано, кроме 1 папки"
+        );
+    }
+
+    #[test]
+    fn a_held_item_that_may_be_a_file_is_not_called_a_folder() {
+        for (n, line) in [
+            (1, "Синхронизировано, кроме 1 папки или файла"),
+            (2, "Синхронизировано, кроме 2 папок и файлов"),
+        ] {
+            let list: Vec<Value> = (0..n).map(|i| json!({ "name": format!("{i}") })).collect();
+            assert_eq!(view(json!({ "held": list })).line, line, "{n}");
+        }
+    }
+
+    #[test]
+    fn read_only_cloud_is_a_qualification_not_a_sync_error() {
+        let mut status = json!({"refused": [{"op": "ReadOnlyCloud", "path": ""}]});
+        let idle = view(json!({"status": status}));
+        assert_eq!(idle.icon, TrayIcon::Ok);
+        assert_eq!(idle.line, "Есть папки только для чтения. Изменения в них остаются на устройстве");
+        status["held"] = held(1)["held"].clone();
+        assert_eq!(view(status).line, "Синхронизировано, кроме 1 папки");
+        assert_eq!(view(json!({"refused": [{"op": "Other"}]})).line, "Синхронизировано");
+    }
+
+    #[test]
+    fn without_held_folders_the_line_is_unchanged() {
+        for status in [
+            json!({}),
+            json!({ "held": null }),
+            json!({ "held": [] }),
+            json!({ "held": "x" }),
+            json!({ "held": [null, {}, { "name": "" }, { "path": "/" }, 3] }),
+        ] {
+            assert_eq!(view(status.clone()).line, "Синхронизировано", "{status}");
+        }
+        assert_eq!(
+            view(json!({ "held": [{ "path": "a/b" }] })).line,
+            "Синхронизировано, кроме 1 папки или файла"
+        );
+    }
+
+    #[test]
+    fn other_states_keep_their_words() {
+        let mut status = held(2);
+        status["pending_upload_files"] = json!(1);
+        assert!(view(status).line.starts_with("Выгрузка "));
+        let mut status = held(2);
+        status["paused"] = json!(true);
+        status["pause"] = json!({ "code": "user" });
+        assert!(!view(status).line.contains("кроме"));
     }
 }

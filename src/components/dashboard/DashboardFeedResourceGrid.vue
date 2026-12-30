@@ -21,7 +21,7 @@
     >
       <TileBody kind="canvas" :name="item.title || t('untitled')">
         <template #page>
-          <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt" />
+          <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt" :title="item.title || t('untitled')" />
         </template>
         <template #icon>
           <ResourceIcon kind="canvas" :size="15" data-resource-icon="canvas" :aria-label="t('canvas')" />
@@ -63,7 +63,7 @@
     >
       <TileBody kind="html-document" :name="item.title || t('untitledHtml')">
         <template #page>
-          <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt" />
+          <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt" :title="item.title || t('untitledHtml')" />
         </template>
         <template #icon>
           <ResourceIcon kind="html-document" :size="15" data-resource-icon="html-document" :aria-label="t('htmlDocument')" />
@@ -105,7 +105,7 @@
     >
       <TileBody kind="text-document" :name="item.title || t('untitledDocument')">
         <template #page>
-          <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt" />
+          <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt" :title="item.title || t('untitledDocument')" />
         </template>
         <template #icon>
           <ResourceIcon kind="text-document" :size="15" data-resource-icon="text-document" :aria-label="t('document')" />

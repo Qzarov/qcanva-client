@@ -16,6 +16,8 @@ import * as clientApi from '../api/client';
 
 export type ThumbnailKind = 'canvas' | 'text-document' | 'html-document' | 'interactive-template';
 export type ThumbnailTheme = 'light' | 'dark';
+/** 600 or 1200 pixels wide. */
+export type ThumbnailSize = 'card' | 'og';
 
 const KINDS = new Set<string>(['canvas', 'text-document', 'html-document', 'interactive-template']);
 const CONCURRENCY = 4;
@@ -49,8 +51,8 @@ function schedule<T>(task: () => Promise<T>): Promise<T> {
   });
 }
 
-export function thumbnailUrl(kind: ThumbnailKind, id: string, options: { version?: string | null; theme: ThumbnailTheme }) {
-  const params = new URLSearchParams({ size: 'card', theme: options.theme });
+export function thumbnailUrl(kind: ThumbnailKind, id: string, options: { version?: string | null; theme: ThumbnailTheme; size?: ThumbnailSize }) {
+  const params = new URLSearchParams({ size: options.size ?? 'card', theme: options.theme });
   if (options.version) params.set('v', options.version);
   return `${clientApi.API_BASE}/thumbnails/${kind}/${encodeURIComponent(id)}?${params}`;
 }
@@ -59,7 +61,7 @@ export function thumbnailUrl(kind: ThumbnailKind, id: string, options: { version
 export function loadThumbnail(
   kind: ThumbnailKind,
   id: string,
-  options: { version?: string | null; theme: ThumbnailTheme },
+  options: { version?: string | null; theme: ThumbnailTheme; size?: ThumbnailSize },
 ): Promise<string | null> {
   const url = thumbnailUrl(kind, id, options);
   const token = clientApi.getAccessToken();

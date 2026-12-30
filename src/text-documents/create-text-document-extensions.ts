@@ -4,6 +4,7 @@ import { isRenderableHref } from '../documents/link-policy';
 import { lowlight } from './code-highlighting';
 import { CodeBlockWithLanguage } from './code-block-language';
 import { QuietTaskItem } from './task-item';
+import { ListKeymap } from './list-keymap';
 import { TextDocumentImageNodeViewExtension } from './image-node';
 import { Callout } from './callout';
 import { CollapsibleHeading, type HeadingCollapseLabels } from './collapsible-heading';
@@ -78,6 +79,8 @@ export function createTextDocumentExtensions(options: TextDocumentExtensionOptio
         // CodeBlockLowlight (added below) is the only node registered for
         // "codeBlock" - having both would register the name twice.
         StarterKit.configure({ history: false, codeBlock: false }),
+        // Predictable Backspace/Delete at list boundaries (list-keymap.ts).
+        ListKeymap,
         // CodeBlockLowlight plus a language picker in the block's corner
         // (code-block-language.ts).
         CodeBlockWithLanguage.configure({

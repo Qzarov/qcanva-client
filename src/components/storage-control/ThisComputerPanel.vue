@@ -5,10 +5,11 @@ import UiModal from '../ui/UiModal.vue';
 import { useI18n } from '../../composables/useI18n';
 import { bridge } from '../../desktop/bridge';
 import { useLocalNode } from '../../desktop/useLocalNode';
-import { formatBytes } from '../../utils/deviceStatus';
+import { filesPluralKey, formatBytes } from '../../utils/deviceStatus';
 import ConnectComputerDialog from '../../desktop/ConnectComputerDialog.vue';
 import CleanupMode from './CleanupMode.vue';
 import GuardStopNotice from './GuardStopNotice.vue';
+import HeldFoldersNotice from './HeldFoldersNotice.vue';
 import DisconnectBody from './DisconnectBody.vue';
 
 const props = withDefaults(defineProps<{
@@ -18,7 +19,7 @@ const props = withDefaults(defineProps<{
   previewBytes?: number;
 }>(), { wantBytes: 0, previewBytes: 0 });
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const node = useLocalNode();
 
 const busy = ref(false);
@@ -43,12 +44,16 @@ const canDisconnect = computed(() =>
   state.value === 'wrong_account' || (own.value && state.value !== 'unavailable' && state.value !== 'not_connected'
     && state.value !== 'agent_missing' && state.value !== 'agent_too_old'));
 
+/** Not for a computer connected to another account, nor while there is no service to say anything. */
+const held = computed(() => (own.value && configured.value ? node.held?.value ?? [] : []));
+
 const stateClass = computed(() => {
   switch (state.value) {
     case 'syncing': return 'st-sync';
     case 'paused': return 'st-pause';
     case 'offline': return 'st-off';
     case 'guard_stop': return 'st-stop';
+    case 'synced': return held.value.length ? 'st-pause' : '';
     default: return '';
   }
 });
@@ -67,7 +72,17 @@ const line = computed(() => {
       const left = node.progress.value.totalBytes - node.progress.value.doneBytes;
       return left > 0 ? t('qcPcSyncingLeft').replace('{size}', formatBytes(left)) : t('qcPcSyncing');
     }
-    case 'synced': return t('qcPcSynced');
+    case 'synced': {
+      const n = held.value.length;
+      // «All» would not be true while a folder is held back.
+      if (!n) return t('qcPcSynced');
+      const one = filesPluralKey(n, locale.value) === 'one';
+      // «Folders» only when the service says each of them is one: a single file can be held too.
+      const key = held.value.every((f) => f.kind === 'folder')
+        ? (one ? 'qcPcSyncedButOne' : 'qcPcSyncedBut')
+        : (one ? 'qcPcSyncedButAnyOne' : 'qcPcSyncedButAny');
+      return t(key).replace('{n}', String(n));
+    }
     default: return '';
   }
 });
@@ -262,6 +277,8 @@ watch(() => node.info.value?.autostart, (v) => { if (autostart.value === null &&
       :root="root"
     />
 
+    <HeldFoldersNotice v-if="held.length" :folders="held" />
+
     <div v-if="capacity" class="cap" :class="{ over: capacity.over }" data-pc-capacity>
       <div class="bar" role="img" :aria-label="`${capacity.label}. ${capacity.right}`">
         <i class="other" :style="{ width: capacity.otherW }" />
@@ -280,7 +297,7 @@ watch(() => node.info.value?.autostart, (v) => { if (autostart.value === null &&
 
     <ConnectComputerDialog v-if="connectOpen" @close="connectOpen = false" />
 
-    <UiModal v-if="disconnectOpen" :label="t('qcPcDisconnectTitle')" @close="closeDisconnect">
+    <UiModal v-if="disconnectOpen" class="dlg-fit" :label="t('qcPcDisconnectTitle')" aria-describedby="pc-disconnect-text pc-disconnect-impact-intro pc-disconnect-only-here pc-disconnect-yandex pc-disconnect-held pc-disconnect-unknown" @close="closeDisconnect">
       <DisconnectBody :root="root" :node-id="node.nodeId.value" @cancel="closeDisconnect" @go="disconnect" />
     </UiModal>
   </section>

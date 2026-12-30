@@ -95,6 +95,8 @@
                 />
                 <component :is="row.open ? FolderOpen : Folder" v-else-if="row.node.kind === 'folder'" class="tree-folder" :size="16" />
                 <SpaceIcon v-else-if="row.node.kind === 'space'" class="tree-folder" :size="16" />
+                <ResourceIcon v-else-if="row.node.kind === 'file' && isMarkdownFile({ name: row.node.name, mime: row.node.mime })" kind="text-document" :size="16" />
+                <FileTypeIcon v-else-if="row.node.kind === 'file'" :name="row.node.name" :size="16" />
                 <ResourceIcon v-else :kind="row.node.kind" :template-type="row.node.templateType" :size="16" />
               </span>
               <span class="tree-label" :title="row.node.name">{{ row.node.name }}</span>
@@ -170,6 +172,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, toRaw, watch
 import { ChevronDown, ChevronRight, Folder, FolderOpen, MoreHorizontal } from '@lucide/vue';
 import SpaceIcon from '../SpaceIcon.vue';
 import ResourceIcon from '../ResourceIcon.vue';
+import FileTypeIcon from './FileTypeIcon.vue';
 import { formatFileSize, getFileExtension } from '../../api/drive';
 import { arrangeNodes } from '../../composables/feedItemActions';
 import { resourceTypeLabel } from '../../composables/useExplorerWorkspaceHelpers';

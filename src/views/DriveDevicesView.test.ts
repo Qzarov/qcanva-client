@@ -31,6 +31,8 @@ vi.mock('../api/drive', async (importOriginal) => {
       getLostFiles: vi.fn(),
       trashLostFiles: vi.fn(),
       getSafetyFolders: vi.fn(),
+      listExternalMounts: vi.fn(async () => ({ mounts: [] })),
+      getLogoutImpact: vi.fn(async () => ({ toZero: { files: 0, bytes: 0, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } })),
     },
   };
 });
@@ -788,6 +790,21 @@ describe('DriveDevicesView.vue (Q Control, read-only)', () => {
       expect(other.get('[data-remove-confirm]').text()).toBe('Всё равно удалить');
     });
 
+    it.each([[0, '3 files (10 B)'], [12, '15 files (2 KB)']])(
+      'counts files under «не на Q Hub» that exist nowhere else (%i ordinary)',
+      async (files, what) => {
+        const summary = only('dev-2');
+        Object.assign(summary.notOnHub.devices[0]!, { files, bytes: files ? 2048 : 0, offHubOnlyHereFiles: 3, offHubOnlyHereBytes: 10 });
+        vi.mocked(driveApi.getSafety).mockResolvedValue(summary);
+        const wrapper = mountView(true);
+        await flushPromises();
+        await openDialog(wrapper, 'dev-2');
+        expect(wrapper.get('[data-remove-only-here]').text()).toBe(
+          `Only this device has ${what}. After removal they will not reach the server.`,
+        );
+      },
+    );
+
     it('does not warn when the files that exist only elsewhere belong to another device', async () => {
       vi.mocked(driveApi.getSafety).mockResolvedValue(only('dev-1'));
       const wrapper = mountView(true);
@@ -1436,6 +1453,25 @@ describe('DriveDevicesView.vue (Q Control, read-only)', () => {
       expect(hubCard.get('[data-hub-state]').classes()).toContain('hub-state-missing');
     });
 
+    it.each([
+      [7, 'Не хватает 1 файл (5 MB). Не загружаются по выбору «не на Q Hub»: 2 файла (10 MB)', 'missing'],
+      [8, 'Все файлы на сервере, кроме выбранных «не на Q Hub»: 2 файла (10 MB)', 'ok'],
+    ])('files kept off Q Hub are not «missing» (on the hub: %i of 10)', async (onHub, text, state) => {
+      setLocale('ru');
+      const s = safeAll();
+      s.files = 10;
+      s.bytes = 50 * 1024 * 1024;
+      s.onHub = { files: onHub, bytes: (onHub === 7 ? 35 : 40) * 1024 * 1024 };
+      s.deviceOnlyFiles = 2;
+      s.deviceOnlyBytes = 10 * 1024 * 1024;
+      vi.mocked(driveApi.getSafety).mockResolvedValue(s);
+      const wrapper = mountView();
+      await flushPromises();
+      const line = wrapper.get('[data-hub-card] [data-hub-state]');
+      expect(line.text()).toBe(text);
+      expect(line.attributes('data-state')).toBe(state);
+    });
+
     it('hub card renders collapsed "Папки на сервере" and expands to folder statuses including root row, full, partial, none, and empty', async () => {
       setLocale('ru');
       vi.mocked(driveApi.getSafetyFolders).mockResolvedValue({
@@ -1492,6 +1528,198 @@ describe('DriveDevicesView.vue (Q Control, read-only)', () => {
       expect(rows[3]!.get('[data-hub-folder-status-label]').text()).toBe('Частично: 2 из 5');
       expect(rows[3]!.attributes('data-hub-folder-status')).toBe('partial');
       expect(rows[3]!.find('.st-partial').exists()).toBe(true);
+    });
+
+    it('a connected Yandex Disk folder keeps «Нет на сервере» and its count while the hub has no numbers', async () => {
+      setLocale('ru');
+      vi.mocked(driveApi.getSafetyFolders).mockResolvedValue({
+        folders: [
+          { folderId: 'f-ya', name: 'Ya', files: 4, bytes: 4000, onHubFiles: 0, onHubBytes: 0, externalProvider: 'yandex', belowRequiredFiles: 4 },
+          { folderId: 'f-yb', name: 'Yb', files: 10, bytes: 4000, onHubFiles: 3, onHubBytes: 0, externalProvider: 'yandex' },
+        ],
+      });
+
+      const wrapper = mountView();
+      await flushPromises();
+      await wrapper.get('[data-hub-folders-toggle]').trigger('click');
+
+      expect(wrapper.findAll('[data-hub-folder-status-label]').map((l) => l.text())).toEqual(['Нет на сервере', 'Частично: 3 из 10']);
+      expect(wrapper.find('[data-safety-notice="below"]').exists()).toBe(true);
+    });
+
+    it('with the hub\'s numbers: says what is on Yandex, and «Нет на сервере» while it has not reached it', async () => {
+      setLocale('ru');
+      vi.mocked(driveApi.getSafety).mockResolvedValue({
+        ...safeAll(), files: 14, onHub: { files: 7, bytes: 1024 }, deviceOnlyFiles: 4, yandexUnconfirmedFiles: 4, yandexConfirmedFiles: 3, yandexConfirmedBytes: 1, yandexOffHubFiles: 3, yandexOffHubBytes: 1, yandexDevices: [],
+      } as never);
+      const row = (folderId: string, confirmed: number, unconfirmed: number) => ({
+        folderId, name: folderId, files: 4, bytes: 4000, onHubFiles: 0, onHubBytes: 0, externalProvider: 'yandex',
+        yandexConfirmedFiles: confirmed, yandexUnconfirmedFiles: unconfirmed, belowRequiredFiles: unconfirmed,
+      });
+      vi.mocked(driveApi.getSafetyFolders).mockResolvedValue({ folders: [row('a', 4, 0), row('b', 0, 4), row('c', 4, 0)] } as never);
+      // «a» and «b» are under «не на Q Hub», «c» is not.
+      const mapped = (folderId: string, unconfirmed: number, mode: string | null) => ({
+        folderId, parentId: null, files: 4, onHubFiles: 0, externalProvider: 'yandex', yandexUnconfirmedFiles: unconfirmed,
+        effectiveHubRule: mode ? { mode } : null, devices: [],
+      });
+      (driveApi as { getStorageMap?: unknown }).getStorageMap = vi.fn(async () => ({
+        folders: [mapped('a', 0, 'device_only'), mapped('b', 4, 'device_only'), mapped('c', 0, null)],
+      }));
+
+      const wrapper = mountView();
+      await flushPromises();
+      expect(wrapper.get('[data-hub-card] [data-hub-state]').text()).toContain('На Яндекс Диске, без копии на Q Hub: 3 файла');
+      await wrapper.get('[data-hub-folders-toggle]').trigger('click');
+      expect(wrapper.findAll('[data-hub-folder-status-label]').map((l) => l.text())).toEqual(['На Яндекс Диске', 'Нет на сервере', 'Нет на сервере']);
+      expect(wrapper.find('[data-safety-notice="yandex"]').exists()).toBe(true);
+      delete (driveApi as { getStorageMap?: unknown }).getStorageMap;
+      expect(wrapper.find('[data-safety-notice="below"]').exists()).toBe(true);
+    });
+
+    describe('unsent Yandex files under a rule', () => {
+      const api = driveApi as unknown as { getStorageMap?: ReturnType<typeof vi.fn> };
+      const open = (over: object = {}) => ({
+        ...safeAll(), deviceOnlyFiles: 2, deviceOnlyBytes: 2, yandexConfirmedFiles: 0, yandexConfirmedBytes: 0,
+        yandexUnconfirmedFiles: 2, yandexUnconfirmedBytes: 2, yandexDevices: [], ...over,
+      }) as never;
+      const map = (unconfirmed: number) => async () => ({ folders: [{
+        folderId: 'a', parentId: null, files: 4, onHubFiles: 0, externalProvider: 'yandex', yandexUnconfirmedFiles: unconfirmed,
+        yandexUnconfirmedBytes: unconfirmed, effectiveHubRule: { mode: 'device_only' }, devices: [],
+      }] });
+      beforeEach(() => {
+        vi.useFakeTimers();
+        setLocale('ru');
+        vi.mocked(driveApi.getSafety).mockResolvedValue(open());
+      });
+      afterEach(() => { delete api.getStorageMap; });
+      const block = (w: ReturnType<typeof mountView>) => w.get('[data-safety]').text();
+      const UNKNOWN = 'Пока не известно, все ли файлы из папок Яндекс Диска дошли до него';
+      const UNSENT = 'Ещё не дошли до Яндекс Диска';
+
+      const confirmed = (ruled: boolean) => open({
+        files: 2, bytes: 2, onHub: { files: 0, bytes: 0 }, deviceOnlyFiles: 0, deviceOnlyBytes: 0,
+        notOnHub: { ...safeAll().notOnHub, files: ruled ? 1 : 2, bytes: ruled ? 1 : 2 },
+        yandexOffHubFiles: 2, yandexOffHubBytes: 2, yandexConfirmedFiles: 2, yandexConfirmedBytes: 2,
+        yandexUnconfirmedFiles: 0, yandexUnconfirmedBytes: 0, yandexUnconfirmedRuledFiles: 0, yandexUnconfirmedRuledBytes: 0,
+      });
+      const confirmedFolders = ['a', 'b'].map((folderId) => ({
+        folderId, name: folderId, files: 1, bytes: 1, onHubFiles: 0, onHubBytes: 0,
+        externalProvider: 'yandex' as const, yandexConfirmedFiles: 1, yandexUnconfirmedFiles: 0,
+      }));
+      const folderMap = (ruledId: string) => ({
+        folders: confirmedFolders.map((folder) => ({
+          ...folder, parentId: null, devices: [],
+          effectiveHubRule: folder.folderId === ruledId ? { mode: 'device_only' } : null,
+        })),
+      });
+      async function confirmedLabels() {
+        vi.mocked(driveApi.getSafety).mockResolvedValue(confirmed(true));
+        vi.mocked(driveApi.getSafetyFolders).mockResolvedValue({ folders: confirmedFolders });
+        const w = mountView();
+        await flushPromises();
+        await w.get('[data-hub-folders-toggle]').trigger('click');
+        return () => w.findAll('[data-hub-folder-status-label]').map((label) => label.text());
+      }
+      const onDisk = 'На Яндекс Диске';
+      const absent = 'Нет на сервере';
+
+      it('forgets folder labels when the last rule is removed and asks again if it returns', async () => {
+        api.getStorageMap = vi.fn().mockResolvedValueOnce(folderMap('a')).mockResolvedValue(folderMap('b'));
+        const labels = await confirmedLabels();
+        expect(labels()).toEqual([onDisk, absent]);
+        vi.mocked(driveApi.getSafety).mockResolvedValue(confirmed(false));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(labels()).toEqual([absent, absent]);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(1);
+        vi.mocked(driveApi.getSafety).mockResolvedValue(confirmed(true));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(labels()).toEqual([absent, onDisk]);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(2);
+      });
+
+      it('expires labels when equal-sized folders trade their rule, even if the next map fails', async () => {
+        api.getStorageMap = vi.fn().mockResolvedValueOnce(folderMap('a')).mockRejectedValueOnce(new Error('offline'))
+          .mockResolvedValue(folderMap('b'));
+        const labels = await confirmedLabels();
+        await vi.advanceTimersByTimeAsync(50_000);
+        expect(labels()).toEqual([onDisk, absent]);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(labels()).toEqual([absent, absent]);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(labels()).toEqual([absent, onDisk]);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(3);
+      });
+
+      it('ignores a pending map after the summary no longer needs folder labels', async () => {
+        let answer!: (map: ReturnType<typeof folderMap>) => void;
+        api.getStorageMap = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+        const labels = await confirmedLabels();
+        vi.mocked(driveApi.getSafety).mockResolvedValue(confirmed(false));
+        await vi.advanceTimersByTimeAsync(10_000);
+        answer(folderMap('a'));
+        await flushPromises();
+        expect(labels()).toEqual([absent, absent]);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(1);
+      });
+
+      it('uses the exact ruled count without the map, including a refresh down to zero', async () => {
+        api.getStorageMap = vi.fn().mockRejectedValue(new Error('map unavailable'));
+        vi.mocked(driveApi.getSafety).mockResolvedValue(open({ yandexUnconfirmedRuledFiles: 1, yandexUnconfirmedRuledBytes: 1 }));
+        const w = mountView();
+        await flushPromises();
+        expect(block(w)).toContain(UNSENT);
+        expect(block(w)).not.toContain(UNKNOWN);
+        vi.mocked(driveApi.getSafety).mockResolvedValue(open({ yandexUnconfirmedRuledFiles: 0, yandexUnconfirmedRuledBytes: 0 }));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(block(w)).not.toContain(UNSENT);
+        expect(block(w)).not.toContain(UNKNOWN);
+        expect(api.getStorageMap).not.toHaveBeenCalled();
+      });
+
+      it('is not «all safe» when the map fails, and a failed refresh keeps the warning shown', async () => {
+        api.getStorageMap = vi.fn().mockRejectedValueOnce(new Error('x')).mockImplementationOnce(map(2))
+          .mockRejectedValue(new Error('x'));
+        const w = mountView();
+        await flushPromises();
+        expect(block(w)).toContain(UNKNOWN);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(block(w)).toContain(UNSENT);
+        vi.mocked(driveApi.getSafety).mockResolvedValue(open({ yandexUnconfirmedFiles: 3 }));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(3);
+        expect(block(w)).toContain(UNSENT);
+      });
+
+      it('expires an old zero without folder labels, then keeps a positive warning on a failed refresh', async () => {
+        api.getStorageMap = vi.fn().mockImplementationOnce(map(0)).mockRejectedValueOnce(new Error('offline'))
+          .mockImplementationOnce(map(2)).mockRejectedValue(new Error('offline'));
+        const w = mountView();
+        await flushPromises();
+        expect(w.text()).not.toContain(UNKNOWN);
+        expect(w.text()).not.toContain(UNSENT);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(2);
+        expect(block(w)).toContain(UNKNOWN);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(block(w)).toContain(UNSENT);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(4);
+        expect(block(w)).toContain(UNSENT);
+      });
+
+      it('asks the map only while the summary leaves the question open, and once for the same numbers', async () => {
+        api.getStorageMap = vi.fn(map(2));
+        const w = mountView();
+        await flushPromises();
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(1);
+        vi.mocked(driveApi.getSafety).mockResolvedValue(open({ deviceOnlyFiles: 0 }));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(1);
+        expect(block(w)).not.toContain(UNSENT);
+        expect(block(w)).not.toContain(UNKNOWN);
+      });
     });
 
     it('hub card handles 404 fallback on /safety/folders by showing card without folder column', async () => {

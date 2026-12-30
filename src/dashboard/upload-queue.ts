@@ -35,10 +35,18 @@ export type UploadQueueOptions = {
   backoffMs?: (failedTry: number) => number;
 };
 
+/** 503 while the hub is still removing its own copy of the same file. */
+export function isHubDropBusy(error: unknown): boolean {
+  return (error as { body?: { code?: unknown } } | null)?.body?.code === 'hub_drop_in_progress';
+}
+
 /** A dropped connection or a busy hub: worth another try. The hub saying no is not. */
 export function isRetryableUploadError(error: unknown): boolean {
   const status = (error as { status?: unknown } | null)?.status;
   if (typeof status !== 'number') return false;
+  // The hub drops its old copy once in several minutes (Retry-After): tries seconds apart would only use
+  // them up. The row offers «retry» instead.
+  if (isHubDropBusy(error)) return false;
   return status === 0 || status === 408 || status === 429 || status === 502 || status === 503 || status === 504;
 }
 

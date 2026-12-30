@@ -363,8 +363,8 @@
               @preview-error="homePreviews.onError({ key: fav.key, fileId: fav.id })"
             >
               <template v-if="fav.kind === 'drive-file' || fav.kind === 'file'" #icon><FileTypeIcon :name="fav.name" /></template>
-              <template v-if="fav.kind === 'drive-file' || fav.kind === 'file'" #page><FormatPreview :name="fav.name" /></template>
-              <template v-else-if="fav.kind !== 'folder' && fav.kind !== 'space'" #page><ResourceThumb :kind="fav.kind" :id="fav.id" /></template>
+              <template v-if="fav.kind === 'drive-file' || fav.kind === 'file'" #page><FormatPreview :name="fav.name" :kind="isMarkdownFavorite(fav) ? 'text-document' : 'file'" /></template>
+              <template v-else-if="fav.kind !== 'folder' && fav.kind !== 'space'" #page><ResourceThumb :kind="fav.kind" :id="fav.id" :title="favoriteDisplayName(fav)" /></template>
             </TileBody>
             <button
               type="button"
@@ -1399,6 +1399,8 @@
       :y="explorerCtxMenu.y"
       :items="explorerCtxMenu.items"
       :empty-area="explorerCtxMenu.emptyArea"
+      :show-empty-create-folder="explorerCtxMenu.canCreate"
+      :show-empty-add="explorerCtxMenu.canCreate"
       :can-create="explorerCtxMenu.canCreate"
       :create-options="explorerCtxMenu.createOptions"
       :can-share="explorerCtxMenu.canShare"
@@ -1532,6 +1534,8 @@ import { currentUploadConflictDialog, resolveUploadConflicts } from '../composab
 import { selectAll, selectRange, selectionKey, toggleSelection } from '../dashboard/selection';
 import { buildZip, canvasFileContent, safeFileName, saveBlob, splitFileName, uniqueFileName, type ArchiveFile } from '../dashboard/archive';
 import { DEFAULT_TAG_COLOR, genTagId, normalizeCanvas, normalizeHtmlDocument, normalizeInteractiveTemplate, normalizeResourceFolder, normalizeTextDocument } from '../dashboard/resource-normalizers';
+import { hubRefusalMessage } from '../api/hub-errors';
+import { spaceAddPartialText, spaceAddReason, spaceCreatedEmptyText } from '../composables/spaceAdd';
 import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withInlineParam, type DriveItem } from '../api/drive';
 import { useSidebarDriveFiles } from '../composables/useSidebarDriveFiles';
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
@@ -1687,7 +1691,7 @@ import { importMarkdownContent } from '../documents/import-markdown';
 import { useToast } from '../composables/useToast';
 import DashboardSpace, { type SpaceMediaViewerItem } from '../components/dashboard/DashboardSpace.vue';
 import DashboardTrash from '../components/dashboard/DashboardTrash.vue';
-import { createUploadWakeLock, runUploadQueue, type UploadJob } from '../dashboard/upload-queue';
+import { createUploadWakeLock, isHubDropBusy, runUploadQueue, type UploadJob } from '../dashboard/upload-queue';
 import { nativeUploadAvailable } from '../api/native-upload';
 import { adminApi, type PublicResourceType } from '../api/admin';
 import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceMembershipsResponse } from '../api/spaces';
@@ -1851,6 +1855,8 @@ type RecentResourceItem = FolderItem;
 const DASHBOARD_CACHE_TTL_MS = 60_000;
 const DASHBOARD_PULL_THRESHOLD = 72;
 const RECENT_RESOURCES_LIMIT = 12;
+
+type UploadSpace = { id: string; name: string };
 
 export default defineComponent({
   directives: { hint: vHint, fileInfo: vFileInfo },
@@ -6542,11 +6548,62 @@ export default defineComponent({
         if (!row || row.status === 'cancelled') return;
         row.status = 'error';
         row.errorMessage = error instanceof Error && error.message ? error.message : t('driveUploadFailed');
+        // Not retried by itself (the hub frees the space in minutes): the person sends it again.
+        const job = isHubDropBusy(error) ? jobs.find((item) => item.id === id) : undefined;
+        if (job) row.retry = () => { void retryUpload(job); };
         const taskId = uploadTaskIds.get(id);
-        if (taskId) activityJournal.failTask(taskId, row.errorMessage);
+        if (taskId) activityJournal.failTask(taskId, row.errorMessage, row.retry);
       },
     });
-    const uploadFiles = async (files: File[], explicitFolderId?: string): Promise<string[]> => {
+    /** What a retried upload still owes its caller: joining the Space it was started from. */
+    const afterUploadRetry = new Map<string, () => Promise<unknown>>();
+    const retryUpload = async (job: UploadJob) => {
+      const row = uploadRowOf(job.id);
+      if (!row || row.status !== 'error') return;
+      row.retry = undefined;
+      row.errorMessage = undefined;
+      row.progress = 0;
+      row.status = 'uploading';
+      const oldTaskId = uploadTaskIds.get(job.id);
+      if (oldTaskId) activityJournal.removeTask(oldTaskId);
+      registerUploadBatch([row]);
+      await runDashboardUploads([job]);
+      if (uploadRowOf(job.id)?.status === 'done') {
+        await afterUploadRetry.get(job.id)?.();
+        if (replacedDocJobs.has(job.id)) await reloadAfterReplacedDoc();
+      }
+      folderFilesRefreshKey.value += 1;
+      refreshFolderFileCounts();
+      if (activeSection.value.kind === 'gallery') refreshGalleryView();
+    };
+    const replacedDocJobs = new Set<string>();
+    const reloadAfterReplacedDoc = async () => {
+      if (isLoggedIn) await load({ showLoading: false });
+      else {
+        await refreshFoldersQuietly();
+        refreshFolderFileCounts();
+      }
+    };
+    /**
+     * The upload is saved; this is the Space's part of it. A failure stays in the journal and is said by
+     * the app, not by this screen: «Retry» can be pressed there after the dashboard is gone.
+     */
+    const addUploadedToSpace = async (space: UploadSpace, fileIds: string[]): Promise<boolean> => {
+      if (!fileIds.length) return false;
+      try {
+        await spacesApi.addItems(space.id, fileIds);
+      } catch (err) {
+        const message = t(fileIds.length === 1 ? 'spaceUploadNotAddedOne' : 'spaceUploadNotAddedMany')
+          .replace('{space}', space.name)
+          .replace('{reason}', spaceAddReason(err, t));
+        useToast().show(message, 'error', 8000);
+        activityJournal.failTask(activityJournal.startTask({ kind: 'upload', title: space.name, detail: message }), message);
+        return false;
+      }
+      await loadSpaces(true);
+      return true;
+    };
+    const uploadFiles = async (files: File[], explicitFolderId?: string, targetSpace?: UploadSpace): Promise<string[]> => {
       if (!files.length) return [];
       const folderId = await resolveCreateFolderId(explicitFolderId);
       if (!folderId) return [];
@@ -6576,6 +6633,10 @@ export default defineComponent({
       uploads.value = [...batch.map(({ file: _file, preview: _preview, onConflict: _onConflict, replacedDoc: _replacedDoc, ...row }) => row), ...uploads.value];
       registerUploadBatch(batch);
       uploadPanelOpen.value = true;
+      const uploadedByJob = new Map<string, string[]>();
+      if (targetSpace) {
+        for (const { id } of batch) afterUploadRetry.set(id, () => addUploadedToSpace(targetSpace, uploadedByJob.get(id) ?? []));
+      }
       const uploadedIds: string[] = [];
       let replacedTextDoc = false;
       await runDashboardUploads(batch.map(({ id, file, preview, onConflict, replacedDoc }) => ({
@@ -6588,7 +6649,10 @@ export default defineComponent({
           return {
             abort: handle.abort,
             promise: handle.promise.then((res) => {
-              if (replacedDoc) replacedTextDoc = true;
+              if (replacedDoc) {
+                replacedTextDoc = true;
+                replacedDocJobs.add(id);
+              }
               const itemIds: string[] = [];
               for (const item of res?.items ?? []) {
                 if (item?.id) {
@@ -6597,6 +6661,7 @@ export default defineComponent({
                 }
               }
               if (itemIds.length > 0) {
+                uploadedByJob.set(id, itemIds);
                 if (preview) {
                   preview.bindIds(itemIds);
                 } else {
@@ -6610,16 +6675,8 @@ export default defineComponent({
         },
       })));
       folderFilesRefreshKey.value += 1;
-      if (replacedTextDoc) {
-        if (isLoggedIn) {
-          await load({ showLoading: false });
-        } else {
-          await refreshFoldersQuietly();
-          refreshFolderFileCounts();
-        }
-      } else {
-        refreshFolderFileCounts();
-      }
+      if (replacedTextDoc) await reloadAfterReplacedDoc();
+      else refreshFolderFileCounts();
       if (activeSection.value.kind === 'gallery') {
         refreshGalleryView();
       }
@@ -7138,6 +7195,12 @@ export default defineComponent({
       return Boolean(folder && folder.role === 'read');
     });
 
+    /** The name is taken now: a Space deleted meanwhile still has to be named. */
+    const spaceForUpload = (id: string): UploadSpace => ({ id, name: allSpaces.value.find((s) => s.id === id)?.name ?? '' });
+    const writableGalleryAlbum = () => (
+      galleryAlbumId.value && !isGalleryAlbumReadOnly.value ? spaceForUpload(galleryAlbumId.value) : undefined
+    );
+
     const canDropExternalFiles = computed(() => Boolean(
       isLoggedIn
       && !currentUploadConflictDialog.value
@@ -7199,17 +7262,9 @@ export default defineComponent({
       }
       if (galleryAlbumId.value) {
         if (isGalleryAlbumReadOnly.value) return;
-        const albumId = galleryAlbumId.value;
-        const uploadedIds = await uploadFiles(files, 'root');
-        if (uploadedIds.length > 0) {
-          try {
-            await spacesApi.addItems(albumId, uploadedIds);
-            await loadSpaces(true);
-            refreshGalleryView({ clearSelection: false, invalidateFolders: false });
-          } catch (err) {
-            setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
-          }
-        }
+        const space = spaceForUpload(galleryAlbumId.value);
+        const uploadedIds = await uploadFiles(files, 'root', space);
+        if (await addUploadedToSpace(space, uploadedIds)) refreshGalleryView({ clearSelection: false, invalidateFolders: false });
         return;
       }
       if (isGalleryFolderReadOnly.value) return;
@@ -8270,15 +8325,9 @@ export default defineComponent({
         return;
       }
       const targetFolder = target?.kind === 'qspace' ? (target.folderId ?? 'root') : 'root';
-      const uploadedIds = await uploadFiles(files, targetFolder);
-      if (uploadedIds.length > 0 && galleryAlbumId.value && !isGalleryAlbumReadOnly.value) {
-        try {
-          await spacesApi.addItems(galleryAlbumId.value, uploadedIds);
-          await loadSpaces(true);
-        } catch {
-          // Upload already succeeded into the chosen folder
-        }
-      }
+      const space = writableGalleryAlbum();
+      const uploadedIds = await uploadFiles(files, targetFolder, space);
+      if (space) await addUploadedToSpace(space, uploadedIds);
       refreshGalleryView({ clearSelection: false, invalidateFolders: true });
     };
 
@@ -9373,6 +9422,9 @@ export default defineComponent({
     const onDropGroupToAlbum = async (targetSpaceId: string, payload: GroupDragPayload) => {
       if (!targetSpaceId || !payload.items.length) return;
       let added = 0;
+      let failed = 0;
+      let refusal: string | null = null;
+      let refusalError: unknown = null;
       const folderIds = new Set<string>();
       const yandexFolderPaths = new Set<string>();
       const yandexFilePaths = new Set<string>();
@@ -9434,16 +9486,22 @@ export default defineComponent({
             });
           }
           added += fileIds.size + yandexFilePaths.size + resources.length;
-        } catch {
-          // Ignore individual failures
+        } catch (err) {
+          // Ignore individual failures, but not a folder rule's refusal
+          failed += fileIds.size + yandexFilePaths.size + resources.length;
+          refusal ??= hubRefusalMessage(err);
+          if (!refusalError && hubRefusalMessage(err)) refusalError = err;
         }
       }
       for (const fId of folderIds) {
         try {
           await spacesApi.addQspaceFolder(targetSpaceId, fId);
           added += 1;
-        } catch {
+        } catch (err) {
           // Folder may already be attached or non-owned
+          failed += 1;
+          refusal ??= hubRefusalMessage(err);
+          if (!refusalError && hubRefusalMessage(err)) refusalError = err;
         }
       }
       for (const yPath of yandexFolderPaths) {
@@ -9454,8 +9512,9 @@ export default defineComponent({
           // Folder may already be attached
         }
       }
+      if (refusal) setFeedback('error', added > 0 ? spaceAddPartialText(added, failed, refusal, t) : refusal);
       if (added > 0) {
-        setFeedback('success', t('explorerAddToAlbum'));
+        if (!refusal) setFeedback('success', t('explorerAddToAlbum'));
         await loadSpaces(true);
         void refreshAlbumMemberships();
         if (spaceId.value === targetSpaceId) {
@@ -9463,6 +9522,7 @@ export default defineComponent({
         }
         refreshGalleryView({ clearSelection: false, invalidateFolders: false });
       }
+      return { added, refusalError };
     };
 
     // Multi-select Right-Click Context Menu
@@ -9629,7 +9689,13 @@ export default defineComponent({
       if (explorerCtxMenu.value.emptyArea || activeSection.value.kind === 'trash') return false;
       const items = explorerCtxMenu.value.items;
       if (!items.length) return false;
-      if (items.some((item) => isAnyYandexContextItem(item) || isSpaceContextItem(item) || isHomeRootContextItem(item) || item.key.startsWith('y:'))) {
+      if (items.some((item) => (
+        isAnyYandexContextItem(item)
+        || isSpaceContextItem(item)
+        || isHomeRootContextItem(item)
+        || isReadOnlyContextItem(item)
+        || item.key.startsWith('y:')
+      ))) {
         return false;
       }
       return hasYandexExportPayload(partitionQspaceExportItems(items));
@@ -9663,15 +9729,88 @@ export default defineComponent({
       return null;
     };
 
+    const isReadOnlyRole = (role?: string | null): boolean => (
+      role === 'read' || role === 'viewer'
+    );
+
+    const findFolderForContextItem = (item: ExplorerContextMenuItem) => {
+      if (item.kind !== 'folder' && !item.key.startsWith('folder:')) return null;
+      const folderId = item.id || item.key.replace(/^folder:/, '');
+      if (!folderId) return null;
+      return allFolderSummaries.value.find((f) => f.id === folderId)
+        || allResourceFolders.value.find((f) => f.id === folderId)
+        || null;
+    };
+
     const isWritableQspaceFolderContextItem = (item: ExplorerContextMenuItem): boolean => {
       if (isHomeRootContextItem(item)) return true;
       if (item.kind !== 'folder' && !item.key.startsWith('folder:')) return false;
-      const folderId = item.id || item.key.replace(/^folder:/, '');
-      if (!folderId) return false;
-      const folder = allFolderSummaries.value.find((f) => f.id === folderId)
-        || allResourceFolders.value.find((f) => f.id === folderId);
+      const folder = findFolderForContextItem(item);
       if (!folder) return true;
-      return folder.role !== 'read';
+      return !isReadOnlyRole(folder.role);
+    };
+
+    const isReadOnlyContextItem = (item: ExplorerContextMenuItem): boolean => {
+      if (isSpaceContextItem(item) || isHomeRootContextItem(item) || isAnyYandexContextItem(item)) {
+        return false;
+      }
+      if (item.kind === 'folder' || item.key.startsWith('folder:')) {
+        const folder = findFolderForContextItem(item);
+        return Boolean(folder && isReadOnlyRole(folder.role));
+      }
+      if (
+        item.kind === 'drive-file'
+        || item.kind === 'file'
+        || item.kind === 'photo'
+        || item.kind === 'video'
+        || item.key.startsWith('drive-file:')
+        || item.key.startsWith('photo:')
+      ) {
+        const fileId = item.id || item.key.replace(/^(drive-file:|photo:)/, '');
+        const file = driveFilesByKey.value.get(`drive-file:${fileId}`)
+          || folderDriveFiles.value.find((f) => f.id === fileId)
+          || homeRootDriveFiles.value.find((f) => f.id === fileId);
+        if (file) {
+          const myId = currentUser.value?.id;
+          if (file.ownerId && myId && file.ownerId === myId) return false;
+          if (!file.ownerId && file.folderId === 'root') return false;
+          if (file.folderId) {
+            const folder = allResourceFolders.value.find((f) => f.id === file.folderId)
+              || allFolderSummaries.value.find((f) => f.id === file.folderId);
+            if (folder) return isReadOnlyRole(folder.role);
+          }
+          if (file.ownerId && myId && file.ownerId !== myId && file.folderId === 'root') {
+            return true;
+          }
+        }
+        return activeSection.value.kind === 'folder' && isReadOnlyRole(activeFolder.value?.role);
+      }
+      const templateRecord = (
+        item.kind === 'interactive-template'
+        || item.kind === 'board'
+        || item.kind === 'sheet'
+        || item.kind === 'wishlist'
+      )
+        ? interactiveTemplateItems.value.find((tpl) => tpl.id === item.id)
+        : undefined;
+      const resourceRecord = templateRecord
+        || (dashboardItemsByKey.value as ReadonlyMap<string, FolderItem>).get(item.key)
+        || (item.id && item.kind
+          ? (dashboardItemsByKey.value as ReadonlyMap<string, FolderItem>).get(`${toFolderResourceType(item.kind)}:${item.id}`)
+          : undefined);
+      if (resourceRecord) {
+        const recordRole = (resourceRecord as { role?: string | null }).role;
+        if (recordRole) return isReadOnlyRole(recordRole);
+        const myId = currentUser.value?.id;
+        if (resourceRecord.ownerId && myId && resourceRecord.ownerId === myId) return false;
+        const folderId = (resourceRecord as { folderId?: string | null }).folderId;
+        if (folderId) {
+          const folder = allResourceFolders.value.find((f) => f.id === folderId)
+            || allFolderSummaries.value.find((f) => f.id === folderId);
+          if (folder) return isReadOnlyRole(folder.role);
+        }
+      }
+      return activeSection.value.kind === 'folder' && isReadOnlyRole(activeFolder.value?.role);
     };
 
     // Unified bottom horizontal multiselect dock (ПКМ keeps dock in place and triggers spring pulse)
@@ -9771,13 +9910,14 @@ export default defineComponent({
       }
 
       const singleIsWritableQspaceFolder = items.length === 1 && isWritableQspaceFolderContextItem(first);
+      const singleIsReadOnly = items.length === 1 && isReadOnlyContextItem(first);
       const canRename = singleIsSpace
         ? singleSpace?.role === 'owner'
-        : items.length === 1 && renamableKinds.has(first.kind || '');
+        : items.length === 1 && !singleIsReadOnly && renamableKinds.has(first.kind || '');
       const deleteLabel = singleIsSpace && singleSpace && singleSpace.role !== 'owner'
         ? t('spaceLeave')
         : '';
-      let canDelete = true;
+      let canDelete = !singleIsReadOnly;
       if (items.length > 1 && items.every((item) => item.kind === 'folder')) {
         canDelete = deletableFoldersOf(items.map((item) => item.key)).length > 0;
       } else if (items.length === 1 && (
@@ -9799,7 +9939,7 @@ export default defineComponent({
         createOptions: singleIsWritableQspaceFolder ? qspaceCreateOptions.value : [],
         canShare: !(allSpacesOnly && items.length >= 2),
         canFavorite: true,
-        canMove: items.some((i) => !isSpaceContextItem(i)),
+        canMove: items.some((i) => !isSpaceContextItem(i) && !isReadOnlyContextItem(i)),
         canDelete,
         canRename,
         canDownload: !allSpacesOnly,
@@ -10030,7 +10170,7 @@ export default defineComponent({
       const isYandexEmpty = activeSection.value.kind === 'yandex';
       const canCreateHere = isYandexEmpty
         || activeSection.value.kind === 'home'
-        || (activeSection.value.kind === 'folder' && activeFolder.value?.role !== 'read');
+        || (activeSection.value.kind === 'folder' && !isReadOnlyRole(activeFolder.value?.role));
       explorerCtxMenu.value = {
         open: true,
         x: event.clientX,
@@ -10622,6 +10762,7 @@ export default defineComponent({
       const eligible = items.filter(isAlbumEligibleContextItem);
       if (!eligible.length) return;
       let targetAlbumId = albumId;
+      let fresh = false;
       if (!targetAlbumId) {
         const allowed = await plansApi.mine().then((info) => info.plan?.canCreateSpaces !== false).catch(() => true);
         if (!allowed) {
@@ -10638,13 +10779,14 @@ export default defineComponent({
         try {
           const space = await spacesApi.create(name);
           targetAlbumId = space.id;
+          fresh = true;
           await loadSpaces(true);
         } catch (error) {
           setFeedback('error', error instanceof Error && error.message ? error.message : t('spaceActionFailed'));
           return;
         }
       }
-      await onDropGroupToAlbum(targetAlbumId, {
+      const result = await onDropGroupToAlbum(targetAlbumId, {
         source: 'explorer',
         items: eligible.map((i) => {
           if (isYandexFolderContextItem(i)) {
@@ -10679,6 +10821,10 @@ export default defineComponent({
         keys: eligible.map((i) => i.key),
         count: eligible.length,
       });
+      if (!fresh || !result) return;
+      if (!result.added && result.refusalError) {
+        setFeedback('error', spaceCreatedEmptyText(spaceAddReason(result.refusalError, t), t));
+      }
     };
 
     const onCtxMenuToggleFavorite = (items: readonly ExplorerContextMenuItem[]) => {
@@ -11710,6 +11856,8 @@ export default defineComponent({
     const onGalleryDropAlbum = async (albumId: string, fileIds: string[], folderIds: string[] = []) => {
       if (!fileIds.length && !folderIds.length) return;
       let added = 0;
+      let failed = 0;
+      let refusal: string | null = null;
       let lastErr: unknown = null;
       if (fileIds.length) {
         try {
@@ -11717,6 +11865,8 @@ export default defineComponent({
           added += fileIds.length;
         } catch (err) {
           lastErr = err;
+          failed += fileIds.length;
+          refusal ??= hubRefusalMessage(err);
         }
       }
       for (const fId of folderIds) {
@@ -11725,14 +11875,17 @@ export default defineComponent({
           added += 1;
         } catch (err) {
           lastErr = err;
+          failed += 1;
+          refusal ??= hubRefusalMessage(err);
         }
       }
       if (added > 0) {
-        setFeedback('success', `${t('explorerAddToAlbum')} (${added})`);
+        if (failed > 0) setFeedback('error', spaceAddPartialText(added, failed, refusal ?? spaceAddReason(lastErr, t), t));
+        else setFeedback('success', `${t('explorerAddToAlbum')} (${added})`);
         await loadSpaces(true);
         refreshGalleryView({ clearSelection: true, invalidateFolders: false });
       } else if (lastErr) {
-        setFeedback('error', lastErr instanceof Error && lastErr.message ? lastErr.message : t('spaceActionFailed'));
+        setFeedback('error', refusal ?? (lastErr instanceof Error && lastErr.message ? lastErr.message : t('spaceActionFailed')));
       }
     };
 
@@ -11750,15 +11903,9 @@ export default defineComponent({
         return;
       }
       const folderId = target.folderId && target.folderId !== 'root' ? target.folderId : 'root';
-      const uploadedIds = await uploadFiles(files, folderId);
-      if (uploadedIds.length > 0 && galleryAlbumId.value && !isGalleryAlbumReadOnly.value) {
-        try {
-          await spacesApi.addItems(galleryAlbumId.value, uploadedIds);
-          await loadSpaces(true);
-        } catch {
-          // Upload already succeeded into the target folder
-        }
-      }
+      const space = writableGalleryAlbum();
+      const uploadedIds = await uploadFiles(files, folderId, space);
+      if (space) await addUploadedToSpace(space, uploadedIds);
       refreshGalleryView({ clearSelection: false, invalidateFolders: true });
     };
 
