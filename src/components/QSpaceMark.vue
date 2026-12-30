@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { planetEnabled } from '../brand/planet'
+import { logoUrl, planetEnabled } from '../brand/planet'
 </script>
 
 <template>
-  <img v-if="planetEnabled()" src="/q-planet.png" alt="" aria-hidden="true" class="q-mark q-mark-planet" />
+  <img v-if="planetEnabled()" :src="logoUrl()" alt="" aria-hidden="true" class="q-mark q-mark-planet" />
   <svg v-else class="q-mark" viewBox="18 52 476 410" aria-hidden="true">
     <defs>
       <linearGradient id="q-mark-l" x1="256" y1="85" x2="50" y2="434" gradientUnits="userSpaceOnUse">

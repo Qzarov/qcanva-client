@@ -1,19 +1,22 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { planetEnabled } from '../brand/planet'
+import { useLoaderFade } from '../brand/loaderFade'
 import PlanetMotion from './PlanetMotion.vue'
 
 // Keep the existing label and navigation available during short or partial loads.
+const root = ref<HTMLElement | null>(null)
+useLoaderFade('section', () => root.value?.querySelector('picture') ?? null)
 const showPlanet = ref(false)
 let timer: number | undefined
 onMounted(() => {
-  if (planetEnabled()) timer = window.setTimeout(() => { showPlanet.value = true }, 400)
+  if (planetEnabled()) timer = window.setTimeout(() => { showPlanet.value = true }, 160)
 })
 onBeforeUnmount(() => window.clearTimeout(timer))
 </script>
 
 <template>
-  <div role="status">
+  <div ref="root" role="status">
     <PlanetMotion v-if="showPlanet" variant="photon" class="section-loading-planet" />
     <slot />
   </div>
@@ -29,7 +32,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .section-loading-planet { animation: section-appear 180ms ease-out; }
+  .section-loading-planet { animation: section-appear 260ms cubic-bezier(.22, .7, .25, 1) both; }
   @keyframes section-appear { from { opacity: 0; } }
 }
 </style>

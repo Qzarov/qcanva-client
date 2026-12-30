@@ -50,6 +50,37 @@
   root.setAttribute('data-accent', accent);
   root.style.colorScheme = effectiveTheme;
 
+  // Pick the first frame before the module bundle. A static src in index.html
+  // would make the preload scanner fetch the wrong palette on every cold start.
+  if ((scriptEl && scriptEl.getAttribute('data-planet') === '1') || root.getAttribute('data-planet') === '1') {
+    var base = '/planet/' + palette + '/';
+    var motion = base + 'q-orbit-motion.webp';
+    root.style.setProperty('--planet-motion', 'url("' + motion + '")');
+    root.style.setProperty('--planet-still', 'url("' + base + 'q-orbit.webp")');
+
+    var preload = document.createElement('link');
+    preload.rel = 'preload';
+    preload.as = 'image';
+    preload.setAttribute('data-planet-preload', '');
+    preload.media = '(prefers-reduced-motion: no-preference)';
+    preload.setAttribute('fetchpriority', 'low');
+    preload.href = motion;
+    // Display the first frame while the larger animated WebP is in flight.
+    if (!preload.relList.supports || preload.relList.supports('preload')) {
+      root.style.setProperty('--planet-cover', 'url("' + base + 'q-orbit-start.webp")');
+      preload.onload = function () {
+        if (this.isConnected) root.style.removeProperty('--planet-cover');
+      };
+    }
+    document.head.appendChild(preload);
+
+    var icon = document.createElement('link');
+    icon.rel = 'icon';
+    icon.type = 'image/png';
+    icon.href = base + 'q-planet.png';
+    document.head.appendChild(icon);
+  }
+
   var themeColor = document.querySelector('meta[name="theme-color"]');
   if (themeColor) {
     themeColor.setAttribute('content', metaColors[palette][effectiveTheme]);

@@ -286,6 +286,26 @@
   .startup-letters > span { transform: none; text-shadow: none; }
 }
 
+:root { --planet-rgb: 53 237 135; }
+:root[data-palette="twilight"] { --planet-rgb: 113 139 255; }
+:root[data-palette="graphite"] { --planet-rgb: 168 187 211; }
+:root[data-palette="hearth"] { --planet-rgb: 243 172 81; }
+:root[data-palette="pulsar"] { --planet-rgb: 188 149 255; }
+
+#q-startup .startup-planet {
+  background: center / contain no-repeat var(--planet-still);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #q-startup .startup-planet {
+    background-image: var(--planet-cover, var(--planet-motion));
+    animation: planet-arrive 320ms cubic-bezier(.22, .7, .25, 1) both;
+  }
+  @keyframes planet-arrive {
+    from { opacity: 0; transform: scale(.96); }
+    to { opacity: 1; transform: scale(1); }
+  }
+}
+
 .startup-planet > img {
   display: block;
   width: 100%;
@@ -300,14 +320,18 @@
   width: var(--orbit-size);
   aspect-ratio: 1;
   margin-block: calc(var(--orbit-size) * -.24);
-  filter: drop-shadow(0 0 14px rgb(141 86 246 / 20%));
+  filter: drop-shadow(0 0 13px rgb(var(--planet-rgb) / 17%));
 }
 
-.q-loading-screen:has(.startup-planet) {
-  --letter-glow-rgb: 186 145 255;
-  --glow: rgb(148 93 255 / 15%);
-  --dot: rgb(155 114 220 / 18%);
-  --cycle: 4s;
+.q-loading-screen:has(.startup-planet) { --cycle: 4s; }
+
+/* Direct links mount later in the DOM. Keep Synthesis above Photon until it fades. */
+.resource-loader:has(.startup-planet) { z-index: 2147483646; }
+
+#q-startup:has(.startup-planet) {
+  --letter-glow-rgb: var(--planet-rgb);
+  --glow: rgb(var(--planet-rgb) / 14%);
+  --dot: rgb(var(--planet-rgb) / 17%);
 }
 
 [data-palette="pulsar"] .q-loading-screen {

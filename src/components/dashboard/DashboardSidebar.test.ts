@@ -352,7 +352,7 @@ describe('DashboardSidebar', () => {
       const wrapper = mountSidebar();
       const button = wrapper.get('button[data-sidebar-brand-home]');
       expect(button.classes()).toContain('sb-brand-planet');
-      expect(button.get('img.sb-brand-logo').attributes('src')).toBe('/q-planet.png');
+      expect(button.get('img.sb-brand-logo').attributes('src')).toBe('/planet/emerald/q-planet.png');
       expect(button.attributes('aria-label')).toBe('Q Space');
       wrapper.unmount();
     } finally {

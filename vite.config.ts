@@ -23,12 +23,11 @@ function multiThemesHtmlFlagPlugin(): Plugin {
           .replace('__QSPACE_PULSAR_ENABLED__', pulsar)
         if (!planet) return page
         return page
-          .replace('/favicon.png', '/q-planet.png')
-          .replace('href="/qcanva-logo.png"', 'href="/q-orbit-motion.webp?v=2" media="(prefers-reduced-motion: no-preference)" fetchpriority="low"')
-          .replace(/<!-- triangle:start -->[\s\S]*?<!-- triangle:end -->/, `<picture class="startup-planet" aria-hidden="true">
-            <source media="(prefers-reduced-motion: no-preference)" srcset="/q-orbit-motion.webp?v=2" />
-            <img src="/q-orbit.webp" alt="" />
-          </picture>`)
+          .replace('src="/theme-bootstrap.js"', 'src="/theme-bootstrap.js?v=3" data-planet="1"')
+          .replace('href="/startup.css"', 'href="/startup.css?v=3"')
+          .replace('<link rel="icon" type="image/png" href="/favicon.png" />', '')
+          .replace('<link rel="preload" as="image" href="/qcanva-logo.png" />', '')
+          .replace(/<!-- triangle:start -->[\s\S]*?<!-- triangle:end -->/, '<span class="startup-planet" aria-hidden="true"></span>')
       },
     },
   }

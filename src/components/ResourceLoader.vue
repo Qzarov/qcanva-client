@@ -1,8 +1,6 @@
 <script lang="ts">
 // The template resolver can swap to a second loading view during one Vue patch.
 let handoffTime: number | undefined
-/** The screen that is fading out; a new one takes its place at once. */
-let leaving: Element | null = null
 
 function elapsed(root: Element | null) {
   const time = root?.querySelector('.startup-mark')?.getAnimations?.()[0]?.currentTime
@@ -12,14 +10,16 @@ function elapsed(root: Element | null) {
 
 <script setup lang="ts">
 import { planetEnabled } from '../brand/planet'
+import { useLoaderFade } from '../brand/loaderFade'
 import PlanetMotion from './PlanetMotion.vue'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from '../composables/useI18n'
 
 const { t } = useI18n()
 const screen = ref<HTMLElement | null>(null)
+const resuming = useLoaderFade('screen', () => screen.value)
 /** Continues a mark already on screen: no fade in, or it would blink. */
-const continued = ref(Boolean(document.getElementById('q-startup')) || handoffTime !== undefined || leaving !== null)
+const continued = ref(Boolean(document.getElementById('q-startup')) || handoffTime !== undefined || resuming)
 
 onMounted(() => {
   // On direct links, keep the legacy triangle in phase with the startup screen.
@@ -31,24 +31,17 @@ onMounted(() => {
   // Let the startup screen fade out over the resource loader.
   startup?.classList.add('is-ready')
   if (startup) window.setTimeout(() => startup.remove(), 420)
-  leaving?.remove()
-  leaving = null
 })
 
 onBeforeUnmount(() => {
   handoffTime = elapsed(screen.value)
   queueMicrotask(() => { handoffTime = undefined })
-  leaving = screen.value
 })
-
-function onLeft(el: Element) {
-  if (leaving === el) leaving = null
-}
 </script>
 
 <template>
-  <Transition name="q-loading" :appear="!continued" @after-leave="onLeft">
-  <div ref="screen" class="q-loading-screen resource-loader" role="status" :aria-label="t('loadingDots')">
+  <Transition name="q-loading" :appear="!continued && !planetEnabled()">
+  <div ref="screen" class="q-loading-screen resource-loader" :class="{ 'photon-enter': planetEnabled() && !continued }" role="status" :aria-label="t('loadingDots')">
     <PlanetMotion v-if="planetEnabled()" variant="photon" />
     <div v-else class="startup-mark" aria-hidden="true">
       <img class="startup-left" src="/qcanva-logo.png" alt="" />
@@ -196,6 +189,13 @@ function onLeft(el: Element) {
   --letter-glow-rgb: 227 152 54;
 }
 
+/* The approved silver planet keeps the same light across Graphite accents. */
+:root[data-palette='graphite'][data-accent] .q-loading-screen.resource-loader:has(.startup-planet) {
+  --loader-accent: rgb(var(--planet-rgb));
+  --loader-accent-hi: rgb(var(--planet-rgb));
+  --letter-glow-rgb: var(--planet-rgb);
+}
+
 .resource-loader .loader-body-stop-0 { stop-color: var(--loader-blade-deep); }
 .resource-loader .loader-body-stop-1 { stop-color: var(--loader-blade-mid); }
 .resource-loader .loader-body-stop-2 { stop-color: var(--loader-blade-peak); }
@@ -224,6 +224,11 @@ function onLeft(el: Element) {
 .resource-loader .startup-mark img {
   filter: var(--loader-img-filter);
   transition: filter 240ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .resource-loader.photon-enter { animation: photon-arrive 260ms cubic-bezier(.22, .7, .25, 1) 160ms both; }
+  @keyframes photon-arrive { from { opacity: 0; } }
 }
 
 /* A quick load never shows the mark: it waits, then comes up softly, and dissolves into the page. */

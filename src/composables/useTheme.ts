@@ -14,6 +14,7 @@ import {
   type GraphiteAccent,
   type ThemePalette,
 } from '../theme/palettes';
+import { applyPlanetPalette } from '../brand/planet';
 import { isMultiThemesEnabled } from '../theme/flag';
 import {
   applyEffectiveTheme,
@@ -101,6 +102,7 @@ const applyAppearance = () => {
   const root = document.documentElement;
   applyEffectiveTheme(root, theme);
   applyThemePalette(root, activePalette);
+  applyPlanetPalette(activePalette);
   applyGraphiteAccent(root, activeAccent);
   const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (themeColor) themeColor.content = getThemeColorMeta(theme, activePalette);

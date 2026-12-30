@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mount } from '@vue/test-utils';
+import { defineComponent, h } from 'vue';
 import { describe, expect, it, vi } from 'vitest';
 import { GRAPHITE_ACCENTS, THEME_PALETTES } from '../theme/palettes';
 import ResourceLoader from './ResourceLoader.vue';
@@ -62,8 +63,12 @@ describe('ResourceLoader', () => {
 });
 
 describe('planet identity', () => {
-  it('keeps moving while a wishlist or another resource is still loading', () => {
-    const webp = fs.readFileSync(path.resolve(path.dirname(COMPONENT_PATH), '../../public/q-photon.webp'))
+  it.each(['emerald', 'twilight', 'graphite', 'hearth', 'pulsar'])('ships a complete %s set with a looping Photon', (palette) => {
+    const folder = path.resolve(path.dirname(COMPONENT_PATH), '../../public/planet', palette)
+    for (const file of ['q-planet.png', 'q-orbit.webp', 'q-photon-start.webp', 'q-orbit-motion.webp', 'q-orbit-start.webp']) {
+      expect(fs.statSync(path.join(folder, file)).size).toBeGreaterThan(0)
+    }
+    const webp = fs.readFileSync(path.join(folder, 'q-photon.webp'))
     // WebP ANIM stores a little-endian loop count after its four-byte background.
     const anim = webp.indexOf('ANIM')
     expect(anim).toBeGreaterThan(0)
@@ -99,15 +104,96 @@ describe('planet identity', () => {
       const approval = mount(success, { props: { title: 'OK', subtitle: 'Ready' } })
       const motion = loader.get('picture.startup-planet')
       expect(motion.get('source').attributes('media')).toBe('(prefers-reduced-motion: no-preference)')
-      expect(motion.get('source').attributes('srcset')).toBe('/q-photon.webp')
-      expect(motion.get('img').attributes('src')).toBe('/q-orbit.webp')
+      expect(motion.get('source').attributes('srcset')).toBe('/planet/emerald/q-photon.webp')
+      expect(motion.get('img').attributes('src')).toBe('/planet/emerald/q-orbit.webp')
       expect(loader.find('.startup-vortex').exists()).toBe(false)
       expect(loader.get('[role="status"]').attributes('aria-label')).toBeTruthy()
-      expect(badge.get('img.sb-brand-logo').attributes('src')).toBe('/q-planet.png')
-      expect(approval.get('.startup-planet source').attributes('srcset')).toBe('/q-orbit-motion.webp?v=2')
+      expect(badge.get('img.sb-brand-logo').attributes('src')).toBe('/planet/emerald/q-planet.png')
+      expect(approval.get('.startup-planet source').attributes('srcset')).toBe('/planet/emerald/q-orbit-motion.webp')
       expect(approval.find('.facet').exists()).toBe(false)
       for (const w of [loader, badge, approval]) w.unmount()
     } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
+describe('Photon transitions', () => {
+  it.each(['screen', 'section'])('finishes a partial %s entrance from the current frame without blocking content', async (kind) => {
+    vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', '1')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const SectionLoader = (await import('./SectionLoader.vue')).default
+    const wrapper = mount(defineComponent({
+      props: { loading: Boolean },
+      render() { return this.loading ? h(kind === 'section' ? SectionLoader : ResourceLoader) : h('main') },
+    }), { props: { loading: true }, attachTo: document.body })
+    try {
+      await vi.advanceTimersByTimeAsync(500)
+      const node = wrapper.get<HTMLElement>(kind === 'screen' ? '.resource-loader' : 'picture').element
+      const image = node.querySelector('img')
+      const animation = { onfinish: null as (() => void) | null }
+      node.animate = vi.fn(() => animation as unknown as Animation)
+      node.getBoundingClientRect = () => new DOMRect(70, 90, 240, 240)
+      node.style.opacity = '0.42'
+      await wrapper.setProps({ loading: false })
+      expect(wrapper.find('main').exists()).toBe(true)
+      expect(node.isConnected).toBe(true)
+      expect(node.querySelector('img')).toBe(image)
+      expect(node.getAttribute('aria-hidden')).toBe('true')
+      expect(node.style.pointerEvents).toBe('none')
+      expect(node.animate).toHaveBeenCalledWith([{ opacity: 0.42 }, { opacity: 0 }], expect.anything())
+      animation.onfinish?.()
+      expect(node.isConnected).toBe(false)
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('keeps a later navigation independent of the screen still fading out', async () => {
+    vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', '1')
+    const wrapper = mount(defineComponent({
+      props: { loading: Boolean },
+      render() { return this.loading ? h(ResourceLoader) : h('main') },
+    }), { props: { loading: true }, attachTo: document.body })
+    const old = wrapper.get<HTMLElement>('.resource-loader').element
+    const animation = { onfinish: null as (() => void) | null }
+    old.animate = vi.fn(() => animation as unknown as Animation)
+    old.getBoundingClientRect = () => new DOMRect(0, 0, 800, 620)
+    old.style.opacity = '0.15'
+    try {
+      await wrapper.setProps({ loading: false })
+      await wrapper.setProps({ loading: true })
+      expect(old.isConnected).toBe(true)
+      expect(wrapper.get('.resource-loader').classes()).toContain('photon-enter')
+      animation.onfinish?.()
+      expect(old.isConnected).toBe(false)
+      expect(wrapper.get('.resource-loader').element.isConnected).toBe(true)
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it.each(['hidden', 'reduced'])('skips the exit when %s', async (kind) => {
+    vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', '1')
+    vi.stubGlobal('matchMedia', () => ({ matches: kind === 'reduced' }))
+    try {
+      const wrapper = mount(defineComponent({
+        props: { loading: Boolean },
+        render() { return this.loading ? h(ResourceLoader) : h('main') },
+      }), { props: { loading: true }, attachTo: document.body })
+      const node = wrapper.get<HTMLElement>('.resource-loader').element
+      node.animate = vi.fn()
+      node.getBoundingClientRect = () => new DOMRect(0, 0, 800, 620)
+      node.style.opacity = kind === 'hidden' ? '0' : '1'
+      await wrapper.setProps({ loading: false })
+      wrapper.unmount()
+      expect(node.isConnected).toBe(false)
+      expect(node.animate).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
       vi.unstubAllEnvs()
     }
   })

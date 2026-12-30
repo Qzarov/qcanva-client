@@ -205,6 +205,29 @@ describe('useTheme', () => {
     expect(document.documentElement.dataset.accent).toBe('amber');
   });
 
+  it('updates the visible startup when account or cross-tab preferences arrive', async () => {
+    vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', '1');
+    localStorage.setItem('token', 'jwt-hydrate');
+    getPreferenceMock.mockResolvedValueOnce({ palette: 'hearth', accent: 'amber' });
+    const startup = document.createElement('div');
+    startup.id = 'q-startup';
+    document.body.appendChild(startup);
+    try {
+      const { useTheme } = await import('./useTheme');
+      await useTheme().syncAppearanceFromServer();
+      const style = document.documentElement.style;
+      expect(style.getPropertyValue('--planet-motion')).toContain('/planet/hearth/q-orbit-motion.webp');
+      expect(style.getPropertyValue('--planet-still')).toContain('/planet/hearth/q-orbit.webp');
+      window.dispatchEvent(new StorageEvent('storage', { key: PALETTE_STORAGE_KEY, newValue: 'twilight' }));
+      expect(style.getPropertyValue('--planet-motion')).toContain('/planet/twilight/q-orbit-motion.webp');
+      expect(style.getPropertyValue('--planet-still')).toContain('/planet/twilight/q-orbit.webp');
+    } finally {
+      startup.remove();
+      document.documentElement.style.removeProperty('--planet-motion');
+      document.documentElement.style.removeProperty('--planet-still');
+    }
+  });
+
   it('does not overwrite local palette choice if user changed it while server sync was in flight', async () => {
     localStorage.setItem('token', 'jwt-race');
     let resolveRemote!: (value: { palette: string; accent: string }) => void;

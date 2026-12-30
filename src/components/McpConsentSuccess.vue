@@ -36,7 +36,10 @@ defineProps<{ title: string; subtitle: string }>()
   aspect-ratio: 1;
 }
 .success:has(.success-planet) {
-  background: radial-gradient(ellipse 500px 380px at 50% 44%, #2b184e, transparent), #0c0a18;
+  background: radial-gradient(ellipse 500px 380px at 50% 44%, rgb(var(--planet-rgb) / 18%), transparent), #090b10;
+}
+.success:has(.success-planet)::before {
+  background-image: radial-gradient(circle, rgb(var(--planet-rgb) / 17%) 1px, transparent 1.2px);
 }
 .success {
   position: fixed;
@@ -178,6 +181,11 @@ p {
   border-radius: 50%;
   background: #52eb9f;
   box-shadow: 0 0 10px #33ef9b99;
+}
+
+.success:has(.success-planet) .brand::before {
+  background: rgb(var(--planet-rgb));
+  box-shadow: 0 0 10px rgb(var(--planet-rgb) / 60%);
 }
 
 @keyframes assemble {

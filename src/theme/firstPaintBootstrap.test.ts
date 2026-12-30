@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 const bootstrapPath = resolve(process.cwd(), 'public/theme-bootstrap.js');
 const indexPath = resolve(process.cwd(), 'index.html');
 
-function executeBootstrap(browser: Record<string, unknown>, multiThemes = false, pulsar = false) {
+function executeBootstrap(browser: Record<string, unknown>, multiThemes = false, pulsar = false, planet = false) {
   const source = readFileSync(bootstrapPath, 'utf8');
   document.documentElement.removeAttribute('data-theme');
   document.documentElement.removeAttribute('data-palette');
@@ -16,6 +16,7 @@ function executeBootstrap(browser: Record<string, unknown>, multiThemes = false,
   if (multiThemes) document.documentElement.setAttribute('data-multi-themes', '1');
   else document.documentElement.removeAttribute('data-multi-themes');
   document.documentElement.setAttribute('data-pulsar', pulsar ? '1' : '0');
+  document.documentElement.setAttribute('data-planet', planet ? '1' : '0');
   document.documentElement.style.colorScheme = '';
   document.head.innerHTML = '<meta name="theme-color" content="#071307">';
   Function('window', 'document', source)(browser, document);
@@ -139,4 +140,54 @@ describe('synchronous first-paint theme bootstrap', () => {
     expect(firstStylesheet).not.toBeNull();
     expect(bootstrap!.compareDocumentPosition(firstStylesheet!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+});
+
+it.each(['emerald', 'twilight', 'graphite', 'hearth', 'pulsar', 'invalid'])(
+  'preloads only the selected startup animation and icon before Vue for %s', (stored) => {
+    const supports = vi.spyOn(DOMTokenList.prototype, 'supports').mockImplementation((rel) => rel === 'preload');
+    try {
+      executeBootstrap({
+        localStorage: { getItem: (key: string) => key === 'qcanva:palette:v1' ? stored : null },
+      }, true, true, true);
+    } finally {
+      supports.mockRestore();
+    }
+    const base = '/planet/' + (stored === 'invalid' ? 'emerald' : stored) + '/';
+    const preload = document.querySelector('link[rel=preload]');
+    expect(preload?.getAttribute('href')).toBe(base + 'q-orbit-motion.webp');
+    expect(preload?.getAttribute('media')).toBe('(prefers-reduced-motion: no-preference)');
+    expect(document.querySelector('link[rel=icon]')?.getAttribute('href')).toBe(base + 'q-planet.png');
+    const rootStyle = document.documentElement.style;
+    expect(rootStyle.getPropertyValue('--planet-motion')).toContain(base + 'q-orbit-motion.webp');
+    expect(rootStyle.getPropertyValue('--planet-still')).toContain(base + 'q-orbit.webp');
+    expect(rootStyle.getPropertyValue('--planet-cover')).toContain(base + 'q-orbit-start.webp');
+    preload?.dispatchEvent(new Event('load'));
+    expect(rootStyle.getPropertyValue('--planet-cover')).toBe('');
+  },
+);
+
+it('retains the selected cloud until its own preload finishes during startup', async () => {
+  vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', '1');
+  const supports = vi.spyOn(DOMTokenList.prototype, 'supports').mockImplementation((rel) => rel === 'preload');
+  const startup = document.createElement('div');
+  startup.id = 'q-startup';
+  document.body.append(startup);
+  try {
+    executeBootstrap({}, true, true, true);
+    const old = document.querySelector('link[rel=preload]')!;
+    const { applyPlanetPalette } = await import('../brand/planet');
+    applyPlanetPalette('hearth');
+    const current = document.querySelector('link[rel=preload]')!;
+    expect(current.getAttribute('href')).toBe('/planet/hearth/q-orbit-motion.webp');
+    expect(current.getAttribute('media')).toBe('(prefers-reduced-motion: no-preference)');
+    old.dispatchEvent(new Event('load'));
+    const style = document.documentElement.style;
+    expect(style.getPropertyValue('--planet-cover')).toContain('/planet/hearth/q-orbit-start.webp');
+    current.dispatchEvent(new Event('load'));
+    expect(style.getPropertyValue('--planet-cover')).toBe('');
+  } finally {
+    startup.remove();
+    supports.mockRestore();
+    vi.unstubAllEnvs();
+  }
 });
