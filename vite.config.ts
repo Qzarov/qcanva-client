@@ -24,9 +24,10 @@ function multiThemesHtmlFlagPlugin(): Plugin {
         if (!planet) return page
         return page
           .replace('src="/theme-bootstrap.js"', 'src="/theme-bootstrap.js?v=3" data-planet="1"')
-          .replace('href="/startup.css"', 'href="/startup.css?v=3"')
+          .replace('href="/startup.css"', 'href="/startup.css?v=4"')
           .replace('<link rel="icon" type="image/png" href="/favicon.png" />', '')
           .replace('<link rel="preload" as="image" href="/qcanva-logo.png" />', '')
+          .replace('<div id="app">', '<script async src="/starflight.js?v=1"></script><div id="app">')
           .replace(/<!-- triangle:start -->[\s\S]*?<!-- triangle:end -->/, '<span class="startup-planet" aria-hidden="true"></span>')
       },
     },

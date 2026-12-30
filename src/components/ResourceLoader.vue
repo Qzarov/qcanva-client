@@ -17,13 +17,18 @@ import { useI18n } from '../composables/useI18n'
 
 const { t } = useI18n()
 const screen = ref<HTMLElement | null>(null)
-const resuming = useLoaderFade('screen', () => screen.value)
+const previous = useLoaderFade('screen', () => screen.value)
 /** Continues a mark already on screen: no fade in, or it would blink. */
-const continued = ref(Boolean(document.getElementById('q-startup')) || handoffTime !== undefined || resuming)
+const continued = ref(Boolean(document.getElementById('q-startup')) || handoffTime !== undefined || Boolean(previous))
 
 onMounted(() => {
   // On direct links, keep the legacy triangle in phase with the startup screen.
   const startup = document.getElementById('q-startup')
+  if (planetEnabled() && screen.value && window.qSpaceFlight?.(screen.value, previous)) {
+    // Both layers and the original clock have moved into this screen.
+    startup?.remove()
+    return
+  }
   const time = elapsed(startup) ?? handoffTime
   if (time !== undefined && screen.value) {
     for (const animation of screen.value.getAnimations({ subtree: true })) animation.currentTime = time
@@ -116,7 +121,7 @@ onBeforeUnmount(() => {
   --glow: color-mix(in srgb, var(--loader-accent) 18%, var(--ui-page, #060a0a));
   --dot: color-mix(in srgb, var(--loader-accent-hi) 18%, transparent);
   --ring: color-mix(in srgb, var(--loader-accent) 36%, transparent);
-  background-color: var(--ui-page, #1f2128);
+  --loader-page: var(--ui-page, #1f2128);
   color: var(--ui-text, #f4fbf8);
   transition: background-color 240ms ease, color 240ms ease;
 }
@@ -138,8 +143,13 @@ onBeforeUnmount(() => {
   --glow: color-mix(in srgb, var(--loader-accent) 24%, transparent);
   --dot: color-mix(in srgb, var(--loader-accent) 20%, transparent);
   --ring: color-mix(in srgb, var(--loader-accent) 32%, transparent);
-  background-color: var(--ui-page, #e4eae5);
+  --loader-page: var(--ui-page, #e4eae5);
   color: var(--ui-text, #172019);
+}
+
+/* Keep the startup sky behind the camera throughout the handoff. */
+:root .q-loading-screen.resource-loader:not([data-flight]) {
+  background-color: var(--loader-page);
 }
 
 /* Match the seam/fallback PNG mark and letter glow to each palette & accent. */

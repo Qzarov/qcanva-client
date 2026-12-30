@@ -57,7 +57,7 @@ if (startup) {
     const entrance = startup.querySelector('.startup-word')?.getAnimations?.()[0]
     await entrance?.finished?.catch(() => {}) // Motion preference changed mid-animation.
     startup.classList.add('is-ready')
-    window.setTimeout(() => startup.remove(), 420)
+    window.setTimeout(() => startup.remove(), startup.hasAttribute('data-flight') ? 980 : 420)
   }, () => startup.remove())
 }
 

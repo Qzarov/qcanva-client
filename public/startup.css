@@ -298,11 +298,8 @@
 @media (prefers-reduced-motion: no-preference) {
   #q-startup .startup-planet {
     background-image: var(--planet-cover, var(--planet-motion));
-    animation: planet-arrive 320ms cubic-bezier(.22, .7, .25, 1) both;
-  }
-  @keyframes planet-arrive {
-    from { opacity: 0; transform: scale(.96); }
-    to { opacity: 1; transform: scale(1); }
+    /* Start just once even if the optional starfield arrives after first paint. */
+    animation: flight-assemble 950ms cubic-bezier(.22, .7, .25, 1) 120ms both;
   }
 }
 
@@ -356,4 +353,63 @@
   height: 1.25em;
   vertical-align: -.26em;
   margin-inline-end: .24em;
+}
+
+/* Starflight progressively enhances the existing startup and loading marks.
+   Both WebPs keep native animation, including the low-bandwidth poster. */
+.flight-sky, .flight-light, .flight-origin { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .q-loading-screen[data-flight] {
+    --flight-size: min(390px, 91vw, 58vh);
+    --flight-center: 45.9%;
+    background-image: none;
+  }
+  :root[data-palette="pulsar"][data-theme="dark"] .q-loading-screen[data-flight] { background-color: #0b0a17; }
+  .q-loading-screen[data-flight]::before { display: none; }
+  .section-flight[data-flight] {
+    --flight-size: 100%;
+    --flight-center: 50%;
+    isolation: isolate;
+    mask-image: radial-gradient(closest-side, black 65%, transparent);
+  }
+  [data-flight] > .flight-sky {
+    position: absolute;
+    display: block;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  [data-flight] > :is(.startup-planet, .flight-light, .flight-origin) {
+    display: block;
+    position: absolute;
+    left: 50%;
+    top: var(--flight-center);
+    translate: -50% -50%;
+    margin: 0;
+    width: var(--flight-size);
+    height: var(--flight-size);
+    pointer-events: none;
+  }
+  [data-flight] > .flight-origin {
+    background: center / contain no-repeat var(--planet-cover, var(--planet-motion));
+    mask-image: radial-gradient(circle, transparent calc(var(--flight-radius) - 8%), black var(--flight-radius));
+  }
+  [data-flight="photon"] > .startup-planet { transform: scale(var(--flight-zoom, .016)); }
+  @keyframes flight-assemble {
+    from { opacity: 0; transform: scale(.035); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  .q-loading-screen[data-flight] > .startup-word {
+    position: absolute;
+    top: calc(var(--flight-center) + var(--flight-size) * .346);
+    left: 50%;
+    translate: -50% 0;
+    font-size: clamp(17px, 5.5vw, 27px);
+  }
+  .q-loading-screen[data-flight] .startup-letters { animation: none; }
+  #q-startup[data-flight] { transition: opacity 940ms cubic-bezier(.4, 0, .6, 1); }
+  #q-startup:has(.startup-planet) > .startup-word { animation: flight-word 540ms ease-out both; }
+  @keyframes flight-word { from { opacity: 0; } }
+  [data-flight].flight-exit > .startup-word { animation: flight-word 520ms ease-in reverse both; }
 }

@@ -1,10 +1,16 @@
 import { onBeforeUnmount, onMounted, onUnmounted } from 'vue'
 import { planetEnabled } from './planet'
 
+declare global {
+  interface Window {
+    qSpaceFlight?: (host: HTMLElement, previous?: HTMLElement) => boolean
+  }
+}
+
 type Kind = 'screen' | 'section'
 // Only consecutive screens in one Vue patch count as a handoff. Later
 // navigation can fade in normally while the previous exit runs to completion.
-let handoff: { opacity: number } | undefined
+let handoff: { node: HTMLElement, opacity: number } | undefined
 
 // The route's v-if unmounts the entire loader, including any nested Transition.
 // Measure before layout changes, then let the same image keep playing over the
@@ -28,7 +34,7 @@ export function useLoaderFade(kind: Kind, element: () => HTMLElement | null) {
     const { left, top, width, height } = node.getBoundingClientRect()
     if (!width || !height || opacity <= 0) return
 
-    const current = { opacity }
+    const current = { node, opacity }
     if (kind === 'screen') handoff = current
     exit = () => {
       if (kind === 'screen') {
@@ -46,12 +52,13 @@ export function useLoaderFade(kind: Kind, element: () => HTMLElement | null) {
         })
       }
       document.body.appendChild(node)
+      node.classList.add('flight-exit')
       const fade = node.animate([{ opacity }, { opacity: 0 }], {
-        duration: kind === 'screen' ? 300 : 240, easing: 'cubic-bezier(.33, 0, .25, 1)', fill: 'both',
+        duration: kind === 'screen' ? 940 : 560, easing: 'cubic-bezier(.4, 0, .6, 1)', fill: 'both',
       })
       fade.oncancel = fade.onfinish = () => node.remove()
     }
   })
   onUnmounted(() => exit?.())
-  return Boolean(previous)
+  return previous?.node
 }

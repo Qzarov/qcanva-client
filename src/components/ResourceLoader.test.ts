@@ -75,6 +75,26 @@ describe('planet identity', () => {
     expect(webp.readUInt16LE(anim + 12)).toBe(0)
   })
 
+  it('hands the startup scene to the resource before removing the startup screen', () => {
+    vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', '1')
+    const boot = document.createElement('div')
+    boot.id = 'q-startup'
+    document.body.appendChild(boot)
+    const attach = vi.fn(() => boot.isConnected)
+    vi.stubGlobal('qSpaceFlight', attach)
+    const loader = mount(ResourceLoader, { attachTo: document.body })
+    try {
+      expect(attach).toHaveBeenCalledWith(loader.get('.resource-loader').element, undefined)
+      expect(boot.isConnected).toBe(false)
+      expect(loader.classes()).not.toContain('photon-enter')
+    } finally {
+      loader.unmount()
+      boot.remove()
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('covers a slow Photon download when a direct link takes over from startup', async () => {
     vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', '1')
     const startup = document.createElement('div')
@@ -129,7 +149,7 @@ describe('Photon transitions', () => {
     }), { props: { loading: true }, attachTo: document.body })
     try {
       await vi.advanceTimersByTimeAsync(500)
-      const node = wrapper.get<HTMLElement>(kind === 'screen' ? '.resource-loader' : 'picture').element
+      const node = wrapper.get<HTMLElement>(kind === 'screen' ? '.resource-loader' : '.section-flight').element
       const image = node.querySelector('img')
       const animation = { onfinish: null as (() => void) | null }
       node.animate = vi.fn(() => animation as unknown as Animation)
@@ -141,7 +161,7 @@ describe('Photon transitions', () => {
       expect(node.querySelector('img')).toBe(image)
       expect(node.getAttribute('aria-hidden')).toBe('true')
       expect(node.style.pointerEvents).toBe('none')
-      expect(node.animate).toHaveBeenCalledWith([{ opacity: 0.42 }, { opacity: 0 }], expect.anything())
+      expect(node.animate).toHaveBeenCalledWith([{ opacity: 0.42 }, { opacity: 0 }], expect.objectContaining({ duration: kind === 'screen' ? 940 : 560 }))
       animation.onfinish?.()
       expect(node.isConnected).toBe(false)
     } finally {
