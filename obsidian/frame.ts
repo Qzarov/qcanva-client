@@ -10,7 +10,12 @@ export class EditorFrame {
   private pending = new Map<number, (ok: boolean) => void>();
   ready = false;
 
-  constructor(container: HTMLElement, options: object, receive: (message: any) => void) {
+  constructor(
+    container: HTMLElement,
+    options: object,
+    receive: (message: any) => void,
+    bundle = { css, js, title: 'Q Space Canvas' },
+  ) {
     const frame = (this.element = container.ownerDocument.createElement('iframe'));
     const channel = new MessageChannel();
     this.port = channel.port1;
@@ -25,7 +30,7 @@ export class EditorFrame {
       }
     };
     frame.className = 'qspace-frame';
-    frame.title = 'Q Space Canvas';
+    frame.title = bundle.title;
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.setAttribute('referrerpolicy', 'no-referrer');
     const nonce = crypto.randomUUID().replace(/-/g, '');
@@ -42,12 +47,12 @@ export class EditorFrame {
       '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
       policy +
       '"><style>' +
-      css.replace(/<\/style/gi, '<\\/style') +
+      bundle.css.replace(/<\/style/gi, '<\\/style') +
       '</style></head><body><div id="app"></div>' +
       '<script nonce="' +
       nonce +
       '">' +
-      js.replace(/<\/script/gi, '<\\/script') +
+      bundle.js.replace(/<\/script/gi, '<\\/script') +
       '</script></body></html>';
     container.appendChild(frame);
   }
