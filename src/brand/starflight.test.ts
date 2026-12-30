@@ -148,7 +148,7 @@ describe('Starflight', () => {
     move()
     render(660)
     expect(read).toHaveBeenCalled()
-    expect(read.mock.calls[0][2]).toBeLessThan(400)
+    expect(read.mock.calls[0]![2]).toBeLessThan(400)
     const resource = screen()
     flight()(resource)
     boot.remove()

@@ -86,7 +86,7 @@ watch([canvas, () => props.viewport], ([layer, viewport], _, cleanup) => {
   const resize = new ResizeObserver(invalidate)
   resize.observe(host)
   const intersection = window.IntersectionObserver && new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting
+    visible = Boolean(entry?.isIntersecting)
     invalidate()
   })
   intersection?.observe(host)

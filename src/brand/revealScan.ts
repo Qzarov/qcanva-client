@@ -31,7 +31,7 @@ export function scanPainter(ctx: CanvasRenderingContext2D) {
   }
   const sparks = Array.from({ length: 1450 }, (_, i) => ({
     x: random(), y: random(), energy: random(), phase: random() * 13,
-    size: 0.38 + 1.2 * random() ** 4, color: [0, 0, 1, 3, 0, 2, 0, 3, 1, 4][i % 10],
+    size: 0.38 + 1.2 * random() ** 4, color: [0, 0, 1, 3, 0, 2, 0, 3, 1, 4][i % 10]!,
   }))
   function flare(x: number, y: number, radius: number, color: string) {
     ctx.save()
@@ -53,7 +53,7 @@ export function scanPainter(ctx: CanvasRenderingContext2D) {
     const front = (-0.35 + 1.71 * (((t + 1.22) / 3.55) % 1)) * width
     const sweep = ctx.createLinearGradient(front - band, height / 2 - band * 0.23, front + band, height / 2 + band * 0.23)
     for (const [stop, alpha] of [[0, '00'], [0.24, '18'], [0.465, '52'], [0.54, '37'], [0.84, '0b'], [1, '00']] as const)
-      sweep.addColorStop(stop, colors[0] + alpha)
+      sweep.addColorStop(stop, colors[0]! + alpha)
     ctx.globalCompositeOperation = light ? 'source-over' : 'lighter'
     for (const [i, box] of boxes.entries()) {
       const { x, y, width: w, height: h } = box
@@ -64,11 +64,11 @@ export function scanPainter(ctx: CanvasRenderingContext2D) {
       if (ctx.roundRect) ctx.roundRect(x + 0.6, y + 0.6, w - 1.2, h - 1.2, gallery ? 3 : 14)
       else ctx.rect(x, y, w, h)
       ctx.globalAlpha = (gallery ? 0.02 : 0.048) + 0.07 * fade
-      ctx.fillStyle = colors[0]
+      ctx.fillStyle = colors[0]!
       ctx.fill()
       ctx.globalAlpha = 0.15 + 0.38 * fade
       ctx.lineWidth = 0.85
-      ctx.strokeStyle = colors[0]
+      ctx.strokeStyle = colors[0]!
       ctx.stroke()
       ctx.clip()
       ctx.fillStyle = sweep
@@ -76,12 +76,12 @@ export function scanPainter(ctx: CanvasRenderingContext2D) {
       ctx.fillRect(x, y, w, h)
       const count = Math.min(295, Math.max(32, Math.round(w * h / 240)))
       for (let j = 0; j < count; j++) {
-        const p = sparks[(i * 67 + j) % sparks.length]
+        const p = sparks[(i * 67 + j) % sparks.length]!
         const sx = x + p.x * w, sy = y + p.y * h + 1.7 * Math.cos(2 * t + p.phase)
         const r = (sx - knot + (sy - y) * 0.23) / band
         const energy = Math.exp(-r * r * 3)
         const size = p.size * (1 + energy * 0.59)
-        ctx.fillStyle = colors[p.color]
+        ctx.fillStyle = colors[p.color]!
         ctx.globalAlpha = (0.2 + 0.75 * energy) * (0.25 + 0.75 * p.energy)
         ctx.fillRect(sx, sy, size, size)
         if (energy > 0.03) {
@@ -90,9 +90,9 @@ export function scanPainter(ctx: CanvasRenderingContext2D) {
         }
       }
       ctx.globalAlpha = 0.93
-      flare(knot, y + 1, band * 0.92, colors[2])
-      flare(knot - h * 0.23, y + h - 1, band, colors[3])
-      ctx.fillStyle = colors[4]
+      flare(knot, y + 1, band * 0.92, colors[2]!)
+      flare(knot - h * 0.23, y + h - 1, band, colors[3]!)
+      ctx.fillStyle = colors[4]!
       ctx.fillRect(knot - 1, y, 2, 6)
       ctx.restore()
     }
