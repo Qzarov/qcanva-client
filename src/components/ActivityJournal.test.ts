@@ -258,6 +258,67 @@ describe('ActivityJournal.vue', () => {
     scope.stop();
   });
 
+  it('reports a partial ZIP as an error and keeps the selection for retry', async () => {
+    const scope = effectScope();
+    const saveBlob = vi.fn();
+    const clearSelection = vi.fn();
+    const archiveItem = vi.fn().mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValue({ name: 'ok.txt', content: 'ok' });
+    const { downloadStatus, bulkDownload } = scope.run(() => useDashboardBulkDownload({
+      selectedItems: ref([1, 2]), selectedDriveFiles: ref([]), selectedYandexFiles: ref([]),
+      archiveItem, archiveDriveFile: vi.fn(), archiveYandexFile: vi.fn(),
+      buildZip: vi.fn().mockResolvedValue(new Blob()), saveBlob, clearSelection,
+    }))!;
+    try {
+      await bulkDownload();
+      expect(downloadStatus.value).toMatchObject({ phase: 'error', failed: 1, total: 2 });
+      expect(useActivityJournal().tasks.value[0]).toMatchObject({
+        status: 'error', detail: useI18n().t('downloadDonePartly').replace('{n}', '1'),
+      });
+      expect(saveBlob).toHaveBeenCalledTimes(1);
+      expect(clearSelection).not.toHaveBeenCalled();
+      await bulkDownload();
+      expect(downloadStatus.value).toMatchObject({ phase: 'done', failed: 0 });
+      expect(saveBlob).toHaveBeenCalledTimes(2);
+      expect(clearSelection).toHaveBeenCalledTimes(1);
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it('rejects overlapping ZIP starts and ignores late packing after cancellation and retry', async () => {
+    const scope = effectScope();
+    let finish!: (blob: Blob) => void;
+    const buildZip = vi.fn().mockImplementationOnce(() => new Promise<Blob>(resolve => { finish = resolve; }))
+      .mockResolvedValue(new Blob());
+    const saveBlob = vi.fn();
+    const clearSelection = vi.fn();
+    const archiveItem = vi.fn().mockResolvedValue({ name: 'ok.txt', content: 'ok' });
+    const { downloadStatus, bulkDownload, cancelDownload } = scope.run(() => useDashboardBulkDownload({
+      selectedItems: ref([1]), selectedDriveFiles: ref([]), selectedYandexFiles: ref([]),
+      archiveItem, archiveDriveFile: vi.fn(), archiveYandexFile: vi.fn(), buildZip, saveBlob, clearSelection,
+    }))!;
+    try {
+      const first = bulkDownload();
+      void bulkDownload();
+      await flushPromises();
+      expect(archiveItem).toHaveBeenCalledTimes(1);
+      expect(downloadStatus.value.phase).toBe('pack');
+      await bulkDownload();
+      expect(buildZip).toHaveBeenCalledTimes(1);
+      cancelDownload();
+      expect(downloadStatus.value.phase).toBe('idle');
+      await bulkDownload();
+      finish(new Blob());
+      await first;
+      expect(downloadStatus.value.phase).toBe('done');
+      expect(saveBlob).toHaveBeenCalledTimes(1);
+      expect(clearSelection).toHaveBeenCalledTimes(1);
+    } finally {
+      scope.stop();
+    }
+  });
+
   it('wires bulk delete into ActivityJournal and stops before remaining deletes when cancelled', async () => {
     const journalWrapper = mount(ActivityJournal);
     let resolveFirst!: () => void;

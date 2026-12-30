@@ -350,10 +350,15 @@ describe('DashboardView Markdown viewer integration', () => {
       downloadedName = this.download;
     });
 
-    await vm.onCtxMenuDownload([{ key: 'text-document:doc-dl-1', id: 'doc-dl-1', kind: 'text-document', name: 'Architecture' }]);
-    await flushPromises();
-    expect(downloadedName).toBe('Architecture.md');
-    expect(textDocuments.getMarkdown).toHaveBeenCalledWith('doc-dl-1');
+    for (const phase of ['idle', 'collect', 'pack']) {
+      vm.downloadStatus.phase = phase;
+      downloadedName = '';
+      await vm.onCtxMenuDownload([{ key: 'text-document:doc-dl-1', id: 'doc-dl-1', kind: 'text-document', name: 'Architecture' }]);
+      await flushPromises();
+      expect(downloadedName, phase).toBe('Architecture.md');
+      expect(textDocuments.getMarkdown).toHaveBeenCalledWith('doc-dl-1');
+      expect(vm.downloadStatus.phase).toBe(phase);
+    }
 
     clickSpy.mockRestore();
     createUrlSpy.mockRestore();

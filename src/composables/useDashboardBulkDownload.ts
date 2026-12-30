@@ -1,4 +1,4 @@
-import { getCurrentScope, onScopeDispose, ref, type Ref } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref, type Ref } from 'vue';
 import type { ArchiveFile } from '../dashboard/archive';
 import { useActivityJournal } from './useActivityJournal';
 import { useI18n } from './useI18n';
@@ -8,6 +8,7 @@ export type DashboardDownloadStatus = {
   done: number;
   total: number;
   failed: number;
+  partialArchiveSaved?: boolean;
 };
 
 export function useDashboardBulkDownload<TItem, TDrive, TYandex, TSpace = never>(options: {
@@ -24,6 +25,7 @@ export function useDashboardBulkDownload<TItem, TDrive, TYandex, TSpace = never>
   clearSelection: () => void;
 }) {
   const downloadStatus = ref<DashboardDownloadStatus>({ phase: 'idle', done: 0, total: 0, failed: 0 });
+  const downloadBusy = computed(() => downloadStatus.value.phase === 'collect' || downloadStatus.value.phase === 'pack');
   let downloadStatusTimer: ReturnType<typeof setTimeout> | null = null;
   let activeCancel: (() => void) | null = null;
   const journal = useActivityJournal();
@@ -34,6 +36,7 @@ export function useDashboardBulkDownload<TItem, TDrive, TYandex, TSpace = never>
   };
 
   const bulkDownload = async () => {
+    if (downloadBusy.value) return;
     const items = options.selectedItems.value;
     const driveFiles = options.selectedDriveFiles.value;
     const yandex = options.selectedYandexFiles.value;
@@ -128,13 +131,16 @@ export function useDashboardBulkDownload<TItem, TDrive, TYandex, TSpace = never>
           return;
         }
         options.saveBlob(blob, `qcanva-${new Date().toISOString().slice(0, 10)}.zip`);
-        downloadStatus.value.phase = 'done';
-        options.clearSelection();
         const failed = downloadStatus.value.failed;
-        journal.completeTask(
-          taskId,
-          failed ? t('downloadDonePartly').replace('{n}', String(failed)) : t('downloadDone'),
-        );
+        if (failed) {
+          downloadStatus.value.partialArchiveSaved = true;
+          downloadStatus.value.phase = 'error';
+          journal.failTask(taskId, t('downloadDonePartly').replace('{n}', String(failed)));
+        } else {
+          downloadStatus.value.phase = 'done';
+          options.clearSelection();
+          journal.completeTask(taskId, t('downloadDone'));
+        }
       } catch {
         if (cancelled) {
           if (activeCancel === abortRun) activeCancel = null;
@@ -152,5 +158,5 @@ export function useDashboardBulkDownload<TItem, TDrive, TYandex, TSpace = never>
   if (getCurrentScope()) {
     onScopeDispose(() => { if (downloadStatusTimer) clearTimeout(downloadStatusTimer); });
   }
-  return { downloadStatus, bulkDownload, cancelDownload };
+  return { downloadStatus, downloadBusy, bulkDownload, cancelDownload };
 }

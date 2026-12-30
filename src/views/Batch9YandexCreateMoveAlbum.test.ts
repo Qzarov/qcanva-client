@@ -886,13 +886,20 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
     await wrapper.get('[data-ctx-action="favorite"]').trigger('click');
     expect(prefs.isFavorite('yandex:/Фото')).toBe(true);
 
-    // Download -> downloads Yandex folder link
-    vm.onGalleryYandexContextMenu({ event: new MouseEvent('contextmenu'), path: '/Фото', name: 'Фото' });
-    await nextTick();
-    await wrapper.get('[data-ctx-action="download"]').trigger('click');
-    await flushPromises();
-    expect(yandexDisk.downloadLink).toHaveBeenCalledWith('/Фото');
-    expect(downloadYandexLink).toHaveBeenCalledWith('https://ydisk.example/dl/item', 'Фото');
+    // Direct links remain independent of ZIP collection and packing.
+    for (const phase of ['idle', 'collect', 'pack']) {
+      vm.downloadStatus.phase = phase;
+      vi.mocked(yandexDisk.downloadLink).mockClear();
+      vi.mocked(downloadYandexLink).mockClear();
+      vm.onGalleryYandexContextMenu({ event: new MouseEvent('contextmenu'), path: '/Фото', name: 'Фото' });
+      await nextTick();
+      await wrapper.get('[data-ctx-action="download"]').trigger('click');
+      await flushPromises();
+      expect(yandexDisk.downloadLink).toHaveBeenCalledWith('/Фото');
+      expect(downloadYandexLink).toHaveBeenCalledWith('https://ydisk.example/dl/item', 'Фото');
+      expect(vm.downloadStatus.phase).toBe(phase);
+    }
+    vm.downloadStatus.phase = 'idle';
 
     // Rename -> renames via yandexDisk.rename, updates active galleryYandexPath, & refreshes DrivePhotos
     vi.mocked(promptDialog).mockResolvedValueOnce('Путешествия');

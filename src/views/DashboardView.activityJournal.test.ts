@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ActivityJournal from '../components/ActivityJournal.vue';
 import DashboardFolderFiles from '../components/dashboard/DashboardFolderFiles.vue';
 import DashboardView from './DashboardView.vue';
-import { isAuthenticated, resourceFolders } from '../api/client';
+import { canvas, isAuthenticated, resourceFolders } from '../api/client';
 import { driveApi } from '../api/drive';
 import { resetActivityJournalForTests, useActivityJournal } from '../composables/useActivityJournal';
 import { useI18n } from '../composables/useI18n';
@@ -160,6 +160,77 @@ describe('DashboardView + ActivityJournal integration', () => {
     expect(abortSpy).toHaveBeenCalledTimes(1);
     expect((dashboardWrapper.vm as any).uploads[0]?.status).toBe('cancelled');
     expect(journalWrapper.get('[data-activity-item]').attributes('data-activity-status')).toBe('cancelled');
+  });
+
+  it('only locks the selected items download button while collecting or packing a ZIP', async () => {
+    const wrapper = mount(DashboardView, {
+      attachTo: document.body,
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    vm.selectedKeys = ['canvas:c-1', 'canvas:c-2'];
+    await flushPromises();
+    const download = () => {
+      const button = document.querySelector<HTMLButtonElement>('[data-multiselect-action="download"]');
+      expect(button).not.toBeNull();
+      return button!;
+    };
+    expect(download().disabled).toBe(false);
+    for (const phase of ['collect', 'pack', 'done', 'collect', 'error', 'collect', 'idle']) {
+      vm.downloadStatus.phase = phase;
+      await nextTick();
+      expect(download().disabled, phase).toBe(phase === 'collect' || phase === 'pack');
+    }
+  });
+
+  it('keeps folders out of ZIPs without quietly dropping selected entries or replacing a running selection', async () => {
+    const wrapper = mount(DashboardView, {
+      attachTo: document.body,
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const mixed = [
+      { key: 'canvas:c-1', kind: 'canvas', id: 'c-1', name: 'Canvas' },
+      { key: 'folder:folder-archive', kind: 'folder', id: 'folder-archive', name: 'Archive' },
+    ];
+    for (const keys of [['folder:folder-unsorted', 'folder:folder-archive'], mixed.map(item => item.key)]) {
+      vm.selectedKeys = keys;
+      await nextTick();
+      expect(document.querySelector<HTMLButtonElement>('[data-multiselect-action="download"]')?.disabled).toBe(true);
+      await vm.bulkDownload();
+      expect(vm.downloadStatus.phase).toBe('idle');
+      expect(vm.selectedKeys).toEqual(keys);
+    }
+    vm.selectedKeys = ['canvas:c-1', 'canvas:c-2'];
+    await vm.onCtxMenuDownload(mixed);
+    expect(vm.selectedKeys).toEqual(['canvas:c-1', 'canvas:c-2']);
+    for (const phase of ['collect', 'pack']) {
+      vm.downloadStatus.phase = phase;
+      await vm.onCtxMenuDownload([mixed[0]]);
+      expect(vm.selectedKeys).toEqual(['canvas:c-1', 'canvas:c-2']);
+    }
+    expect(canvas.get).not.toHaveBeenCalled();
+  });
+
+  it('does not start a shortened ZIP when a context menu cannot resolve all selected keys', async () => {
+    const wrapper = mount(DashboardView, {
+      attachTo: document.body,
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const keys = ['canvas:c-1', 'drive-file:removed'];
+    vm.selectedKeys = [...keys];
+    vm.onTableRowContextMenu(new MouseEvent('contextmenu'), {
+      key: 'canvas:c-1', id: 'c-1', name: 'Canvas', kind: 'canvas',
+    });
+    await nextTick();
+    await wrapper.get('[data-ctx-action="download"]').trigger('click');
+    expect(canvas.get).not.toHaveBeenCalled();
+    expect(vm.downloadStatus.phase).toBe('idle');
+    expect(vm.selectedKeys).toEqual(keys);
   });
 
   it('cancels bulk move mid-way without displaying moved-all success feedback', async () => {

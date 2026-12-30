@@ -291,6 +291,30 @@ describe('TextDocumentView file mode (markdown-file)', () => {
     wrapper.unmount();
   });
 
+  it('previews a REST snapshot read-only and imports its untouched YAML and revision', async () => {
+    const source = [
+      '---', '# qspace_meta_revision: 7', 'qspace_id: 12fee222-aaaa-4ccc-8ddd-0123456789ab',
+      'author: Marina', '---', '', '# Agenda',
+    ].join('\r\n');
+    const openAsDocument = vi.fn().mockResolvedValue(undefined);
+    const wrapper = await mountFileView({
+      key: 'drive-file:agenda',
+      name: 'agenda.md',
+      loadText: vi.fn().mockResolvedValue(source),
+      download: vi.fn(),
+      openAsDocumentMode: 'import',
+      openAsDocument,
+    });
+    expect(tiptapMock.setContent).toHaveBeenCalledWith(expect.stringContaining('Agenda'), false);
+    expect(tiptapMock.setContent).not.toHaveBeenCalledWith(expect.stringContaining('qspace_meta_revision'), false);
+    expect(tiptapMock.setEditable).not.toHaveBeenCalledWith(true);
+    await wrapper.get('[data-text-doc-file-import]').trigger('click');
+    await flushPromises();
+    expect(openAsDocument).toHaveBeenCalledWith(source, 'agenda');
+    expect(socketSendUpdateMock).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
   it('shows unavailable state with markdownFileUnavailable and back button when source cannot be found or restored', async () => {
     const wrapper = await mountFileView(undefined, 'unknown:missing');
 
