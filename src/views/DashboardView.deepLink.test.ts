@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resourceFolders } from '../api/client';
 import { driveApi } from '../api/drive';
 import { photosApi } from '../api/photos';
-import { resetDashboardReturnOriginForTests } from '../composables/useDashboardReturnOrigin';
+import { isResourceEditorRoute, resetDashboardReturnOriginForTests } from '../composables/useDashboardReturnOrigin';
 import { resetExplorerGroupDnd } from '../composables/useExplorerGroupDnd';
 import { resetExplorerLayoutPrefs } from '../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../composables/useI18n';
@@ -237,6 +237,59 @@ describe('DashboardView private direct-link deep-linking', () => {
     expect(driveApi.getFileMeta).toHaveBeenCalledWith('pdf-shared-1');
     expect(downloadDriveFileMock).toHaveBeenCalledWith('pdf-shared-1', 'Contract.pdf');
     expect(wrapper.find('[data-testid="photo-viewer-stub"]').exists()).toBe(false);
+  });
+
+  it.each([undefined, '1'])('uses the authorized .canvas preview only when enabled (%s)', async flag => {
+    vi.stubEnv('VITE_JSON_CANVAS_PREVIEW_ENABLED', flag);
+    vi.mocked(driveApi.getFileMeta).mockResolvedValue({
+      id: 'canvas-file', ownerId: 'owner', folderId: 'folder', name: 'Plan.canvas',
+      hash: 'h', mime: 'application/json', sizeBytes: 512, createdAt: '', updatedAt: '',
+      deletedAt: null, hubCopy: true, availableFrom: ['hub'], replicas: [],
+    });
+    const wrapper = mountDashboard({ file: 'canvas-file' });
+    await flushPromises();
+    expect(isResourceEditorRoute({ name: 'canvas-file', path: '/preview/canvas/canvas-file' })).toBe(flag === '1');
+    if (flag === '1') {
+      expect(push).toHaveBeenCalledWith('/preview/canvas/canvas-file');
+      expect(downloadDriveFileMock).not.toHaveBeenCalled();
+    } else {
+      expect(push).not.toHaveBeenCalledWith('/preview/canvas/canvas-file');
+      expect(downloadDriveFileMock).toHaveBeenCalledWith('canvas-file', 'Plan.canvas');
+    }
+    wrapper.unmount();
+  });
+
+  it.each(['leave', 'second', 'unmount', 'cleanup'])('guards late canvas navigation after %s', async action => {
+    vi.stubEnv('VITE_JSON_CANVAS_PREVIEW_ENABLED', '1');
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    vi.mocked(driveApi.getFileMeta).mockImplementation(async id => {
+      if (id === 'A') await pending;
+      return {
+        id, ownerId: 'owner', folderId: null, name: 'Plan.canvas',
+        hash: 'h', mime: 'application/json', sizeBytes: 512, createdAt: '', updatedAt: '',
+        deletedAt: null, hubCopy: true, availableFrom: ['hub'], replicas: [],
+      };
+    });
+    const wrapper = mountDashboard({ file: 'A' }, '/home?file=A');
+    await flushPromises();
+    expect(driveApi.getFileMeta).toHaveBeenCalledWith('A');
+
+    if (action === 'unmount') wrapper.unmount();
+    else if (action === 'leave') dashboardRoute.value = { query: {}, fullPath: '/settings' };
+    else if (action === 'second') dashboardRoute.value = { query: { file: 'B' }, fullPath: '/home?file=B' };
+    else dashboardRoute.value = { query: {}, fullPath: '/home' };
+    await flushPromises();
+    if (action === 'second') {
+      expect(push).toHaveBeenCalledWith('/preview/canvas/B');
+      dashboardRoute.value = { query: {}, fullPath: '/home' };
+      await flushPromises();
+    }
+
+    release();
+    await flushPromises();
+    if (action === 'cleanup') expect(push).toHaveBeenCalledWith('/preview/canvas/A');
+    else expect(push).not.toHaveBeenCalledWith('/preview/canvas/A');
   });
 
   it('opens shared markdown file (?file=<md-id>) in TextDocumentView instead of PhotoViewer', async () => {

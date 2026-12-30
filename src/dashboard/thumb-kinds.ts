@@ -1,3 +1,5 @@
+import { isJsonCanvasPreviewEnabled } from '../navigation/jsonCanvasFlag';
+
 /**
  * Which files are pictures or videos, by type or by extension - the same
  * lists the hub uses to make card pictures (canvas-server-back
@@ -44,8 +46,12 @@ export function isPictureFile(file: FileLike): boolean {
 const DOC_PICTURE_EXT = new Set(['pdf', 'epub', 'txt', 'md', 'markdown', 'log']);
 const MARKDOWN_EXT = new Set(['md', 'markdown']);
 
+export function canPreviewJsonCanvas(file: FileLike): boolean {
+  return isJsonCanvasPreviewEnabled() && (!file.kind || file.kind === 'file') && extension(file.name) === 'canvas';
+}
+
 export function isMarkdownFile(file: FileLike): boolean {
-  if (file.kind && file.kind !== 'file') return false;
+  if ((file.kind && file.kind !== 'file') || canPreviewJsonCanvas(file)) return false;
   if (MARKDOWN_EXT.has(extension(file.name))) return true;
   const mime = (file.mime ?? '').toLowerCase();
   return mime === 'text/markdown' || mime === 'text/x-markdown';

@@ -1,0 +1,12 @@
+{
+  "name": "qspace-canvas",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs && node verify-build.mjs",
+    "check": "vue-tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --root .. --maxWorkers=2 obsidian/ src/canvas/jsonCanvas.test.ts"
+  },
+  "devDependencies": { "obsidian": "1.8.7" }
+}

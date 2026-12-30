@@ -29,7 +29,7 @@
   >
     <slot name="background" />
     <CanvasRulerOverlay :measurements="rulerMeasurements" :settings="rulerSettings" :camera="camera" :viewport-size="viewportSize" />
-    <div class="canvas-world" :style="worldStyle">
+    <div class="canvas-world" :style="worldStyle" :inert="previewOnly || undefined">
       <!-- Groups (rendered behind everything) -->
       <CanvasNodeGroup
         v-for="group in groups"
@@ -123,7 +123,7 @@
         :on-node-drag-start="onNodeDragStart"
         :on-node-context-menu="onNodeContextMenu"
         :on-resize-start="onResizeStart"
-        :get-image-src="getImageSrc"
+        :get-image-src="fileHost ? (file) => fileHost!.image(file ?? '', node.id) : getImageSrc"
         :on-image-error="onImageError"
       />
       <!-- Interactive template nodes -->
@@ -221,11 +221,12 @@
     <CanvasMinimap :context="minimapProps" />
 
     <!-- Context menu -->
-    <CanvasContextMenu :context="contextMenuProps" />
+    <CanvasContextMenu v-if="!previewOnly" :context="contextMenuProps" />
 
     <!-- Controls -->
     <CanvasControls :context="controlsProps" />
     <CanvasFileInputs
+      v-if="!previewOnly"
       ref="fileInputs"
       @canvas-selected="onFileSelected"
       @image-selected="onImageSelected"
@@ -294,6 +295,7 @@ import { useCanvasMinimap } from '../canvas/useCanvasMinimap';
 import { useCanvasEmbeds } from '../canvas/useCanvasEmbeds';
 import { useCanvasDndTemplate } from '../canvas/useCanvasDndTemplate';
 import { useCanvasTemplateNodes } from '../canvas/useCanvasTemplateNodes';
+import type { CanvasFileHost } from '../canvas/fileHost';
 import { useCanvasAddMenu } from '../canvas/useCanvasAddMenu';
 import { getNodeFirstLine, getNodeFirstLineAlignValue, getNodeRestText, groupColorClass, nodeColorClass, nodePosition, nodePresentationClass, renderCanvasMarkdown } from '../canvas/nodePresentation';
 import { useCanvasNodeStyleControls } from '../canvas/useCanvasNodeStyleControls';
@@ -383,6 +385,7 @@ export default defineComponent({
   name: "CanvasLoader",
   components: { CanvasColorMenu, BoardPreview, CanvasRulerOverlay, CanvasNodeLink, CanvasNodeImage, CanvasNodeEmbed, CanvasNodeDocument, CanvasNodeText, CanvasNodeGroup, CanvasNodeTemplate, CanvasMinimap, CanvasContextMenu, CanvasControls, CanvasFullscreenTextEditor, CanvasRemoteCursors, CanvasDrawCapture, CanvasFileInputs, CanvasEdgeLayer, CanvasDrawingLayer },
   props: {
+    fileHost: { type: Object as PropType<CanvasFileHost>, default: undefined },
     textSyncStatus: { type: Object as PropType<{ kind: 'synced' | 'saving' | 'offline' | 'failed'; label: string }>, default: () => ({ kind: 'offline', label: '' }) },
     rulerActive:{type:Boolean,default:false},
     rulerMeasurements:{type:Array as PropType<RulerMeasurement[]>,default:()=>[]},
@@ -428,11 +431,13 @@ export default defineComponent({
     const { effectiveTheme } = useTheme();
     const { mode: mobileInteractionMode } = useMobileCanvasMode();
     const isTouchDevice = isCoarsePointer();
+    const previewOnly = computed(() => props.readonly && props.fileHost?.previewOnly === true);
     const isHandMode = computed(() => isTouchDevice && mobileInteractionMode.value === 'hand');
     // Phone layout - the same breakpoint that shows .mobile-only UI (style.css).
     // There a text card is never edited inline: only the bottom toolbar's
     // "edit text" action opens it, in a full-screen editor.
-    const isMobileLayout = useMediaQuery(LAYOUT.canvasCompact);
+    const compact = useMediaQuery(LAYOUT.canvasCompact);
+    const isMobileLayout = computed(() => !props.fileHost && compact.value);
     const { enabled: minimapEnabled, size: minimapSize } = useMinimapPreference();
     const viewport = ref<HTMLDivElement | null>(null);
     const viewportSize = reactive({ width: 0, height: 0 });
@@ -641,7 +646,7 @@ export default defineComponent({
       return ids;
     };
 
-    const renderMarkdown = renderCanvasMarkdown;
+    const renderMarkdown = props.fileHost?.markdown ?? renderCanvasMarkdown;
 
     // Editing state
     const editorRefs = ref<HTMLTextAreaElement[]>([]);
@@ -1782,8 +1787,9 @@ export default defineComponent({
       if (editingNodeId.value) editingNodeId.value = null;
       if (contextMenu.visible) closeContextMenu();
 
-      // Middle button or space held → always pan. Left button → selection box.
-      if (e.button === 1) {
+      // Passive file previews pan with the primary button as well.
+      if (previewOnly.value && e.button === 2) return;
+      if (e.button === 1 || previewOnly.value) {
         isPanning.value = true;
         panStart.x = e.clientX;
         panStart.y = e.clientY;
@@ -1958,7 +1964,7 @@ export default defineComponent({
         if (contextMenu.visible) closeContextMenu();
 
         // Hand mode: read-only pan — skip ALL node/resize/connect interaction.
-        if (isTouchDevice && mobileInteractionMode.value === 'hand') {
+        if (previewOnly.value || (isTouchDevice && mobileInteractionMode.value === 'hand')) {
           isPanning.value = true;
           panStart.x = t.clientX;
           panStart.y = t.clientY;
@@ -2282,7 +2288,7 @@ export default defineComponent({
       }
 
       // Hand mode: pan only — no tap-select, no double-tap edit, no create-on-tap.
-      if (isTouchDevice && mobileInteractionMode.value === 'hand') {
+      if (previewOnly.value || (isTouchDevice && mobileInteractionMode.value === 'hand')) {
         dragNodeId.value = null;
         touchState.touchDragging = false;
         touchState.touchNodeId = null;
@@ -2410,6 +2416,7 @@ export default defineComponent({
     };
 
     const onExportCanvas = () => {
+      if (props.fileHost) return props.fileHost.exportCopy();
       const data = JSON.stringify({ nodes: nodes.value, edges: edges.value }, null, 2);
       const blob = new Blob([data], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -2421,6 +2428,7 @@ export default defineComponent({
     };
 
     const openImagePicker = () => {
+      if (props.fileHost) return props.fileHost.pick('image');
       fileInputs.value?.openImage();
     };
 
@@ -2454,6 +2462,7 @@ export default defineComponent({
     };
 
     const openDndPortraitPicker = (node: CanvasNode) => {
+      if (props.fileHost) return props.fileHost.unavailable();
       dndPortraitNodeId.value = node.id;
       fileInputs.value?.openPortrait();
     };
@@ -2489,8 +2498,9 @@ export default defineComponent({
       addText: addTextNodeCenter,
       addGroup: addGroupCenter,
       openImage: openImagePicker,
-      openCanvas: () => emit('open-embed'),
-      openDocument: () => emit('open-doc-embed'),
+      openCanvas: () => props.fileHost ? props.fileHost.pick('canvas') : emit('open-embed'),
+      openDocument: () => props.fileHost ? props.fileHost.pick('document') : emit('open-doc-embed'),
+      file: props.fileHost ? { label: 'Файл из vault', open: () => props.fileHost?.pick('file') } : undefined,
     });
 
     const { onKeyDown } = useCanvasKeyboardShortcuts({
@@ -2657,6 +2667,7 @@ export default defineComponent({
       redo,
       canRedo: canRedo.value,
       readonly: props.readonly,
+      previewOnly: previewOnly.value,
       addMenuOpen: addMenuOpen.value,
       addMenuEntries: addMenuEntries.value,
       toggleAddMenu,
@@ -2742,7 +2753,7 @@ export default defineComponent({
           previousViewportContent = viewportMeta.getAttribute('content');
           viewportMeta.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
         }
-        window.addEventListener("keydown", onKeyDown);
+        if (!previewOnly.value) window.addEventListener("keydown", onKeyDown);
         document.addEventListener("pointerdown", onDocumentPointerDown, true);
         measureViewport();
       },
@@ -2764,6 +2775,7 @@ export default defineComponent({
 
     return {
       onScreen,
+      previewOnly,
       rulerGesture,viewportSize,
       t,
       isTouchDevice,
@@ -2974,6 +2986,13 @@ export default defineComponent({
       applyRemoteData,
       applyRemoteOp,
       getCanvasData,
+      insertFileNode(node: CanvasNode) {
+        if (!props.fileHost || props.readonly || nodes.value.some(n => n.id === node.id)) return;
+        pushUndo();
+        nodes.value.push(node);
+        selectedNodeIds.value = [node.id];
+        scheduleChange(true);
+      },
       duplicateSelection,
       deleteSelection,
       searchNodes,

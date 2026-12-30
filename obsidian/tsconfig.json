@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "types": [
+      "node", "vite/client"
+    ],
+    "lib": [
+      "DOM",
+      "DOM.Iterable",
+      "ES2022"
+    ]
+  },
+  "include": [
+    "*.ts",
+    "codec/index.ts",
+    "document/editor.ts",
+    "storage/index.ts",
+    "links/index.ts", "editor/**/*.ts", "editor/**/*.vue", "../src/env.d.ts"
+  ]
+}

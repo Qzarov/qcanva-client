@@ -88,6 +88,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it('DashboardFolderFiles displays .md with document icon, emits open-markdown on click, and downloads from actions menu', async () => {
@@ -149,6 +150,32 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     await wrapper.setProps({ markdownOnly: true });
     expect(wrapper.findAll('[data-folder-file]')).toHaveLength(1);
     expect(wrapper.find('[data-folder-file="f-md-1"]').exists()).toBe(true);
+  });
+
+  it.each([undefined, '1'])('keeps JSON Canvas downloads and gates preview (%s)', async flag => {
+    vi.stubEnv('VITE_JSON_CANVAS_PREVIEW_ENABLED', flag);
+    const file: DriveItem = {
+      kind: 'file', id: 'local-canvas', name: 'Route.CANVAS', mime: 'application/json',
+      sizeBytes: 200, ownerId: 'user', folderId: 'folder-1',
+      updatedAt: '2026-12-30T12:00:00Z', sortDate: '2026-12-30T12:00:00Z',
+    };
+    vi.mocked(driveApi.getFolderItems).mockResolvedValue({ items: [file], nextCursor: null });
+    const wrapper = mount(DashboardFolderFiles, { props: { folderId: 'folder-1' }, global: { stubs: { RouterLink: true } } });
+    await flushPromises();
+    const card = wrapper.get('[data-folder-file="local-canvas"]');
+    await card.trigger('dblclick');
+    const { downloadDriveFile } = await import('../../api/drive');
+    if (flag === '1') {
+      expect(downloadDriveFile).not.toHaveBeenCalled();
+      expect(wrapper.emitted('open-canvas-file')?.[0]).toEqual([file]);
+      await card.get('[data-folder-file-menu="local-canvas"]').trigger('click');
+      await card.get('[data-action="download"]').trigger('click');
+    } else {
+      expect(wrapper.emitted('open-canvas-file')).toBeUndefined();
+      expect(card.find('[data-action="open"]').exists()).toBe(false);
+    }
+    expect(downloadDriveFile).toHaveBeenCalledWith(file.id, file.name);
+    wrapper.unmount();
   });
 
   it('DashboardFolderFiles treats .qdoc as a normal file without import-qdoc action', async () => {

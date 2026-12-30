@@ -1,5 +1,5 @@
 import { PROBE_TIMEOUT_MS, type LivenessResult } from './useCharacterSheetSocket';
-import { ref, onUnmounted } from 'vue';
+import { ref, shallowRef, onUnmounted } from 'vue';
 import { io, type Socket } from 'socket.io-client';
 import { getAccessToken } from '../api/client';
 import { resolveWsOrigin } from '../api/hubOverride';
@@ -18,11 +18,13 @@ export interface TextDocumentReject {
 }
 
 export interface TextDocumentRoomState {
+  documentId?: string;
   revision: number;
   yjsState?: string;
 }
 
 export interface TextDocumentAwareness {
+  documentId?: string;
   socketId: string;
   userId: string;
   state: unknown;
@@ -32,7 +34,7 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
   const resolveDocumentId = () =>
     typeof documentIdInput === 'string' ? documentIdInput : documentIdInput.value;
 
-  const socket = ref<Socket | null>(null);
+  const socket = shallowRef<Socket | null>(null);
   const connected = ref(false);
   const currentRevision = ref(0);
   const yjsState = ref<string | null>(null);
@@ -46,6 +48,8 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
   let onRejectCb: ((reject: TextDocumentReject) => void) | null = null;
   let onAckCb: ((ack: { clientUpdateId: string; revision: number }) => void) | null = null;
   let onAwarenessCb: ((awareness: TextDocumentAwareness) => void) | null = null;
+  let resetPresence: (() => void) | undefined;
+  let accessRevoked: ((hasUnsent: boolean) => void) | undefined;
   let onRoomStateCb: ((state: TextDocumentRoomState) => void) | null = null;
   // True only between a `text-doc-room-state` and the next disconnect. The
   // server drops a `text-doc-update` that arrives before its join handler has
@@ -55,6 +59,8 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
   // Set once the server state can no longer be merged into this client's
   // ydoc (see mergeServerState): from then on nothing is sent or re-joined.
   let halted = false;
+  let boundId = resolveDocumentId();
+  const sameRoom = () => !halted && boundId === resolveDocumentId();
 
   const genClientUpdateId = () =>
     `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -80,7 +86,7 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
   }
 
   function connect() {
-    if (socket.value) return;
+    if (halted || socket.value) return;
     const s = io(`${WS_URL}/text-docs-ws`, {
       auth: (cb) => {
         const t = getAccessToken();
@@ -89,13 +95,19 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
       transports: ['websocket', 'polling'],
     });
 
+    const documentId = resolveDocumentId();
+    boundId = documentId;
+    const current = () => socket.value === s && !halted && resolveDocumentId() === documentId;
     s.on('connect', () => {
+      if (!current()) return;
       connected.value = true;
       joined = false;
       s.emit('join-text-document', { documentId: resolveDocumentId() });
     });
 
     s.on('disconnect', () => {
+      if (socket.value !== s) return;
+      resetPresence?.();
       connected.value = false;
       joined = false;
       // In-flight updates may never have reached the server and will not be
@@ -109,6 +121,7 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
     });
 
     s.on('text-doc-room-state', (data: TextDocumentRoomState) => {
+      if (!current() || !connected.value || (data.documentId != null && data.documentId !== documentId)) return;
       joined = true;
       // The server reads the revision before building the state it sends,
       // and on a re-join broadcasts newer than it may already have arrived:
@@ -122,6 +135,7 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
     });
 
     s.on('text-doc-update', (data: { update: string; revision: number; userId?: string }) => {
+      if (!current()) return;
       // Never drop by revision: Yjs ignores updates it already has, while a
       // dropped update it lacks stalls every later edit from the same author.
       const gap = typeof data.revision === 'number' && data.revision > currentRevision.value + 1;
@@ -133,6 +147,7 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
     });
 
     s.on('text-doc-update-ack', (data: { clientUpdateId: string; revision: number }) => {
+      if (!current()) return;
       removePendingUpdate(data.clientUpdateId);
       if (typeof data.revision === 'number') {
         currentRevision.value = Math.max(currentRevision.value, data.revision);
@@ -141,23 +156,31 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
     });
 
     s.on('text-doc-update-reject', (data: TextDocumentReject) => {
+      if (!current()) return;
       const pending = data.clientUpdateId ? removePendingUpdate(data.clientUpdateId) : undefined;
       onRejectCb?.({ ...data, pending });
     });
 
-    // The server answers a failed join with a generic `error`. Updates held
-    // back for the join would otherwise wait forever; hand them to the
-    // REST fallback the same way a timed-out update is.
+    function revoke() {
+      if (!current()) return;
+      const hasUnsent = pendingUpdates.value.size > 0;
+      halt();
+      disconnect();
+      accessRevoked?.(hasUnsent);
+    }
+
+    // The hub rejects a failed join with an error. It is not a delivery
+    // timeout: in particular never replay pending edits over REST on denial.
     s.on('error', () => {
-      if (joined) return;
-      for (const [clientUpdateId, pending] of [...pendingUpdates.value.entries()]) {
-        if (pending.timeout) continue;
-        removePendingUpdate(clientUpdateId);
-        onRejectCb?.({ clientUpdateId, reason: 'timeout', pending: { update: pending.update } });
-      }
+      if (!joined) revoke();
+    });
+    s.on('text-doc-access-revoked', (data: { documentId?: string }) => {
+      if (data?.documentId === documentId) revoke();
     });
 
     s.on('awareness-update', (data: TextDocumentAwareness) => {
+      if (!current() || !joined || !connected.value || !data || data.socketId === s.id) return;
+      if (data.documentId != null && data.documentId !== documentId) return;
       onAwarenessCb?.(data);
     });
 
@@ -166,7 +189,7 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
 
   function sendUpdate(update: string, options: { clientUpdateId?: string } = {}) {
     const clientUpdateId = options.clientUpdateId || genClientUpdateId();
-    if (halted) return clientUpdateId;
+    if (!sameRoom()) return clientUpdateId;
     if (!joined) {
       pendingUpdates.value.set(clientUpdateId, { update, timeout: null });
       updatePendingUpdatesCount();
@@ -174,6 +197,7 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
     }
     const timeout = setTimeout(() => {
       const pending = removePendingUpdate(clientUpdateId);
+      if (!sameRoom()) return;
       onRejectCb?.({ clientUpdateId, reason: 'timeout', pending });
     }, PENDING_UPDATE_TIMEOUT_MS);
     pendingUpdates.value.set(clientUpdateId, { update, timeout });
@@ -188,25 +212,30 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
    * merges the server state and re-sends whatever the server lacks.
    */
   function resync() {
-    if (halted || !socket.value || !connected.value || !joined) return;
+    if (!sameRoom() || !socket.value || !connected.value || !joined) return;
     joined = false;
+    resetPresence?.();
     socket.value.emit('join-text-document', { documentId: resolveDocumentId() });
   }
 
   /** Liveness check: see useCharacterSheetSocket's probe. Pending updates survive a forced reconnect. */
   async function probe(): Promise<LivenessResult> {
     const s = socket.value;
-    if (!s) return 'idle'; // not connected yet: a fresh connection needs no check
+    if (!sameRoom() || !s) return 'idle'; // not connected yet: a fresh connection needs no check
     if (!s.connected) { s.connect(); return 'reconnecting'; }
     try {
       const answer = await s.timeout(PROBE_TIMEOUT_MS).emitWithAck('text-doc-ping', { documentId: resolveDocumentId() }) as { joined?: boolean; revision?: number | null };
+      if (s !== socket.value || !sameRoom()) return 'idle';
       if (!answer?.joined) {
-        if (!halted) { joined = false; s.emit('join-text-document', { documentId: resolveDocumentId() }); }
+        joined = false;
+        resetPresence?.();
+        s.emit('join-text-document', { documentId: boundId });
         return 'rejoined';
       }
       if (typeof answer.revision === 'number' && answer.revision > currentRevision.value) { resync(); return 'stale'; }
       return 'ok';
     } catch {
+      if (s !== socket.value || !sameRoom()) return 'idle';
       s.disconnect();
       s.connect();
       return 'reconnecting';
@@ -214,8 +243,13 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
   }
 
   function sendAwareness(state: unknown) {
-    socket.value?.emit('awareness-update', { state });
+    // An offline cursor has no delivery guarantee and must not be queued.
+    if (!sameRoom() || !connected.value || !joined) return;
+    socket.value?.volatile.emit('awareness-update', { state });
   }
+
+  function onPresenceReset(cb: () => void) { resetPresence = cb; }
+  function onAccessRevoked(cb: (hasUnsent: boolean) => void) { accessRevoked = cb; }
 
   function onRemoteUpdate(cb: (update: string, revision: number, userId?: string) => void) {
     onRemoteUpdateCb = cb;
@@ -236,6 +270,7 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
   /** Stops sending and re-joining for good; the page has to be reloaded. */
   function halt() {
     halted = true;
+    resetPresence?.();
     clearPendingUpdates();
   }
 
@@ -248,6 +283,7 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
   }
 
   function disconnect() {
+    resetPresence?.();
     if (socket.value) {
       socket.value.emit('leave-text-document');
       socket.value.disconnect();
@@ -277,6 +313,8 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
     onReject,
     onAck,
     onAwareness,
+    onPresenceReset,
+    onAccessRevoked,
     clearPendingUpdates,
     setRevision,
   };
