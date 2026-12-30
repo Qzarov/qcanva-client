@@ -55,7 +55,7 @@
       />
     </FeedCurtain>
 
-    <SectionLoader v-if="loading && !items.length && !pendingItems.length" class="dash-loading" aria-busy="true">{{ t('loading') }}</SectionLoader>
+    <SectionLoader scan v-if="loading && !items.length && !pendingItems.length" class="dash-loading" aria-busy="true">{{ t('loading') }}</SectionLoader>
 
     <div v-else-if="loadError && !items.length && !pendingItems.length" class="dash-empty" role="alert" data-shared-error>
       {{ t('sharedLoadFailed') }}

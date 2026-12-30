@@ -7,6 +7,7 @@ import { nativeStartRedirect } from './router/nativeStart'
 import { isDesktop } from './desktop/bridge'
 import { desktopStartRedirect } from './desktop/startRedirect'
 import { isAuthenticated } from './api/client'
+import { isPointerAllowedForElement } from './ui/topLayerGuard'
 import './style.css'
 import './styles/z-layers.css'
 import './styles/popup-dialogs.css'
@@ -15,6 +16,12 @@ import './styles/top-layer-guard.css'
 import { applyInitialLocale, useI18n } from './composables/useI18n'
 import { confirmDialog } from './composables/appDialog'
 import { runBackHandlers } from './composables/useBackHandler'
+
+// The standalone startup script runs before the app. Once Vue can open a
+// dialog, its ambient pointer effects must respect the same top-layer gate.
+if (import.meta.env.VITE_QSPACE_PLANET_ENABLED === '1') {
+  Object.assign(window, { qSpacePointerAllowed: isPointerAllowedForElement })
+}
 
 // Preload the font CSS without putting an external host on the first-paint path.
 const fonts = document.querySelector<HTMLLinkElement>('#app-fonts')

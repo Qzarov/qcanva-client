@@ -144,14 +144,14 @@
         {{ effectiveError }}
         <button type="button" class="dash-empty-reset" @click="reload">{{ t('retry') }}</button>
       </div>
-      <SectionLoader v-else-if="!space || (folderLoading && !visibleFolders.length && !shown.length)" class="dash-empty">{{ t('driveLoading') }}</SectionLoader>
+      <SectionLoader scan v-else-if="!space || (folderLoading && !visibleFolders.length && !shown.length)" class="dash-empty">{{ t('driveLoading') }}</SectionLoader>
       <template v-else>
       <div v-if="showTree" ref="treeRoot" class="space-tree" data-space-tree>
         <div v-if="treeError" class="dash-empty" role="alert" data-space-tree-error>
           {{ treeError }}
           <button type="button" class="dash-empty-reset" @click="treeRevision += 1">{{ t('retry') }}</button>
         </div>
-        <SectionLoader v-else-if="treeLoading && !treeViewNodes.length" class="dash-empty">{{ t('driveLoading') }}</SectionLoader>
+        <SectionLoader scan v-else-if="treeLoading && !treeViewNodes.length" class="dash-empty">{{ t('driveLoading') }}</SectionLoader>
         <FeedTreeView
           v-else-if="isTableView"
           :columns="treeColumns"
@@ -189,7 +189,7 @@
         <FeedScrubber v-if="treeGroups.length > 1" :groups="treeScrubberGroups" :kind="treeGroupKind" :root="treeRoot" />
       </div>
       <div v-else ref="feedRoot" class="space-feed-root">
-        <SectionLoader v-if="!visibleFolders.length && !shown.length && (autoLoading || (reloading && !effectiveLoaded))" class="dash-empty">{{ t('driveLoading') }}</SectionLoader>
+        <SectionLoader scan v-if="!visibleFolders.length && !shown.length && (autoLoading || (reloading && !effectiveLoaded))" class="dash-empty">{{ t('driveLoading') }}</SectionLoader>
         <div v-else-if="!visibleFolders.length && !shown.length && effectiveLoaded && (filtered || facetActive)" class="dash-empty" data-space-filtered-empty>
           {{ t('noFilterMatches') }}
           <button type="button" class="dash-empty-reset" @click="resetAllFilters">{{ t('resetFilters') }}</button>

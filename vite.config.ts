@@ -27,7 +27,7 @@ function multiThemesHtmlFlagPlugin(): Plugin {
           .replace('href="/startup.css"', 'href="/startup.css?v=4"')
           .replace('<link rel="icon" type="image/png" href="/favicon.png" />', '')
           .replace('<link rel="preload" as="image" href="/qcanva-logo.png" />', '')
-          .replace('<div id="app">', '<script async src="/starflight.js?v=1"></script><div id="app">')
+          .replace('<div id="app">', '<script async src="/starflight.js?v=2"></script><div id="app">')
           .replace(/<!-- triangle:start -->[\s\S]*?<!-- triangle:end -->/, '<span class="startup-planet" aria-hidden="true"></span>')
       },
     },

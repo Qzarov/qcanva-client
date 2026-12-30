@@ -525,6 +525,123 @@
     return { back, front, paint }
   }
 
+  // Trace rays backwards through a point lens. Only read the small patch
+  // around the pointer. The deflection and its derivative vanish at the edge.
+  function bendLight(c, canvas, x, y, mass) {
+    const radius = 3.1 * mass
+    const left = max(0, floor(x - radius)), top = max(0, floor(y - radius))
+    const w = min(canvas.width, Math.ceil(x + radius)) - left
+    const h = min(canvas.height, Math.ceil(y + radius)) - top
+    if (w < 3 || h < 3) return
+    const image = c.getImageData(left, top, w, h)
+    const pixels = image.data, src = pixels.slice()
+    const u = x - left, v = y - top
+    for (let j = 0; j < h; j++) {
+      const dy = j + 0.5 - v
+      for (let i = 0; i < w; i++) {
+        const dx = i + 0.5 - u, r2 = dx * dx + dy * dy
+        if (r2 >= radius * radius) continue
+        const fade = smooth(0, 1, (1 - sqrt(r2) / radius) * 1.68)
+        const k = 1 - mass * mass * fade / (r2 + 0.04)
+        const sx = u - 0.5 + dx * k, sy = v - 0.5 + dy * k
+        const dest = (j * w + i) * 4
+        if (r2 < 0.25 || sx < 0 || sy < 0 || sx >= w - 1 || sy >= h - 1) {
+          pixels[dest + 3] = 0
+          continue
+        }
+        // Bilinear interpolation in premultiplied alpha keeps faint lines smooth.
+        const ix = floor(sx), iy = floor(sy), fx = sx - ix, fy = sy - iy
+        const tl = 4 * (iy * w + ix), tr = tl + 4, bl = tl + w * 4, br = bl + 4
+        const a = (1 - fx) * (1 - fy) * src[tl + 3], b = fx * (1 - fy) * src[tr + 3]
+        const d = (1 - fx) * fy * src[bl + 3], e = fx * fy * src[br + 3]
+        const alpha = a + b + d + e
+        pixels[dest + 3] = alpha
+        if (alpha > 0.5) {
+          for (let n = 0; n < 3; n++)
+            pixels[dest + n] = (a * src[tl + n] + b * src[tr + n] + d * src[bl + n] + e * src[br + n]) / alpha
+        }
+      }
+    }
+    c.putImageData(image, left, top)
+  }
+
+  function startupLens(host, scene) {
+    const events = new AbortController()
+    const listen = (name, fn) => window.addEventListener(name, fn, {
+      signal: events.signal, passive: true, capture: true,
+    })
+    let x = 0, y = 0, tx = 0, ty = 0, power = 0, pressure = 0, pulse = 0
+    let hover = false, held = false, last = performance.now(), spin = 0
+    function leave() { hover = held = false }
+    function aim(event) {
+      if (event.isPrimary === false || (event.type === 'pointerdown' && event.button !== 0)) return
+      if (!host.isConnected || host.classList.contains('is-ready') || reduced()
+        || window.qSpacePointerAllowed?.(host, event) === false) return leave()
+      const bounds = scene.back.getBoundingClientRect()
+      tx = (event.clientX - bounds.left) * scene.back.width / (bounds.width || innerWidth)
+      ty = (event.clientY - bounds.top) * scene.back.height / (bounds.height || innerHeight)
+      if (!hover && power < 0.01) { x = tx; y = ty }
+      hover = true
+      if (event.type === 'pointerdown') { held = true; pulse = 1 }
+    }
+    listen('pointermove', aim)
+    listen('pointerdown', aim)
+    listen('pointerup', (event) => {
+      held = false
+      if (event.pointerType !== 'mouse') leave()
+    })
+    listen('pointerout', (event) => { if (!event.relatedTarget) leave() })
+    listen('pointercancel', leave)
+    listen('blur', leave)
+    function stop() { events.abort(); leave() }
+    function paint(now, light) {
+      if (host.classList.contains('is-ready')) stop()
+      const dt = min(0.1, max(0, (now - last) / 1000))
+      last = now
+      if (!hover && power < 0.003 && pulse < 0.003) return
+      const follow = 1 - exp(-19 * dt)
+      x += (tx - x) * follow
+      y += (ty - y) * follow
+      power += ((hover ? 1 : pulse) - power) * (1 - exp(-(hover || pulse > 0.4 ? 12 : 6) * dt))
+      pressure += ((held ? 1 : pulse) - pressure) * (1 - exp(-7 * dt))
+      pulse *= exp(-8 * dt)
+      spin += dt * (0.53 + pressure * 1.86)
+      const back = scene.back, c = back.getContext('2d')
+      const ratio = min(back.width / innerWidth, back.height / innerHeight)
+      const radius = min(1, innerWidth / 540, innerHeight / 288) * (37 + 34 * pressure) * sqrt(power)
+      if (radius < 2) return
+      try {
+        bendLight(c, back, x, y, radius * ratio)
+      } catch {
+        // Pixel reads can be disabled. Keep the original flight playing.
+        stop()
+        pulse = power = 0
+        return
+      }
+      c.save()
+      c.setTransform(ratio, 0, 0, ratio, x, y)
+      for (let j = 0; j < 2; j++) {
+        const start = spin * 0.51 - 1.65 + j * PI
+        const color = (light ? 6 : 0) + (j ? 3 : 2)
+        c.strokeStyle = colors[color]
+        for (let k = 0; k < 38; k++) {
+          const f = k / 38, a = start + 2.15 * f
+          const alpha = power * sin(PI * f) ** 2
+          c.globalAlpha = alpha * (0.45 + pressure * 0.32)
+          c.lineWidth = 1.2
+          c.beginPath()
+          c.arc(0, 0, radius, a, a + 0.061)
+          c.stroke()
+          glow(c, color, radius * cos(a), radius * sin(a), 15, 0.095 * alpha)
+        }
+        const a = start + 0.99
+        star(c, radius * cos(a), radius * sin(a), 1.7 + pressure * 0.6, power, j ? 3 : 2, light, 0.75)
+      }
+      c.restore()
+    }
+    return { stop, paint }
+  }
+
   const scenes = new WeakMap()
   function reduced() {
     return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -564,12 +681,17 @@
     host.dataset.flight = boot ? 'synthesis' : 'photon'
     let raf,
       last = -Infinity
-    const stop = () => cancelAnimationFrame(raf)
+    const lens = boot ? startupLens(host, scene) : null
+    const stop = () => {
+      cancelAnimationFrame(raf)
+      lens?.stop()
+    }
     function paint(now) {
       const t = max(0, (now - began) * 0.001)
       const root = document.documentElement
       setPalette(root.dataset.palette)
       const state = scene.paint(t, at, full, root.dataset.theme === 'light')
+      lens?.paint(now, root.dataset.theme === 'light')
       host.style.setProperty('--flight-zoom', String(state.zoom))
       if (origin) {
         const amount = full ? state.dissolve : smooth(0, 0.52, t - at)
@@ -584,15 +706,18 @@
       return boot ? t < 11.9 : t - at < 2.35
     }
     function step(now) {
-      if (!host.isConnected) return
+      if (!host.isConnected) return stop()
       if (reduced()) {
+        stop()
         delete host.dataset.flight
         return
       }
       if (now - last < 23 || paint(now)) raf = requestAnimationFrame(step)
+      else stop()
     }
     scenes.set(host, { began, at, full, scene, stop, paint, initialOpacity })
     if (paint(performance.now())) raf = requestAnimationFrame(step)
+    else stop()
     return true
   }
 

@@ -2661,6 +2661,47 @@ describe('PhotosFeed', () => {
     }
   });
 
+  it.each([3, 1000])('stops lighting a virtual row after the visible request fails (%i items)', async (count) => {
+    vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', '1');
+    try {
+      summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count }] });
+      let fail!: (error: Error) => void;
+      itemsAtMock.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+      const Feed = await load();
+      const w = mountFeed(Feed, { tileHeight: 180 });
+      await settle();
+      expect(w.find('.pf-skeleton[data-scan-pending]').exists()).toBe(true);
+      fail(new Error('Offline'));
+      await settle();
+      expect(w.find('.pf-skeleton').exists()).toBe(true);
+      expect(w.find('[data-scan-pending]').exists()).toBe(false);
+      w.unmount();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('scans only pending photos and stops on load, before the existing image fade settles', async () => {
+    vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', '1');
+    try {
+      summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 2 }] });
+      itemsAtMock.mockResolvedValue({ items: [mkItem(0), mkItem(1)] });
+      renditionMock.mockImplementation(async (hash) => `blob:${hash}`);
+      const Feed = await load();
+      const w = mountFeed(Feed, { tileHeight: 120, aspectMode: 'square' });
+      await settle();
+      expect(w.findAll('.reveal-scan')).toHaveLength(1);
+      expect(w.findAll('[data-scan-pending]')).toHaveLength(2);
+      await w.get('[data-file-id="f0"] img').trigger('load');
+      await settle();
+      expect(w.find('[data-file-id="f0"] [data-scan-pending]').exists()).toBe(false);
+      expect(w.find('[data-file-id="f1"] [data-scan-pending]').exists()).toBe(true);
+      w.unmount();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('renders thumbhash placeholder on .pf-nothumb until image loads, and drops it on permanent failure', async () => {
     vi.useFakeTimers();
     try {

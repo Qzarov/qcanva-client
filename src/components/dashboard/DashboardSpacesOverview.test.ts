@@ -112,10 +112,10 @@ describe('DashboardSpacesOverview', () => {
       expect(wrapper.get('.dash-loading').text()).toBeTruthy();
       expect(wrapper.find('.startup-planet').exists()).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
-      expect(wrapper.find('.dash-loading .startup-planet').exists()).toBe(flag === '1');
+      expect(wrapper.find('.dash-loading .startup-planet').exists()).toBe(false);
+      expect(wrapper.find('.dash-loading .reveal-scan').exists()).toBe(flag === '1');
       if (flag === '1') {
-        expect(wrapper.get('.section-loading-planet source').attributes('srcset')).toBe('/planet/emerald/q-photon.webp');
-        expect(wrapper.get('.section-loading-planet img').attributes('src')).toBe('/planet/emerald/q-orbit.webp');
+        expect(wrapper.get('.reveal-scan').attributes('aria-hidden')).toBe('true');
       }
       finish();
       await flushPromises();

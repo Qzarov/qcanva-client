@@ -134,6 +134,31 @@ describe('Starflight', () => {
     expect(frames.size).toBe(0)
   })
 
+  it('bends a bounded patch on startup and releases the pointer on a resource handoff', () => {
+    const read = vi.fn((_: number, __: number, width: number, height: number) => ({
+      data: new Uint8ClampedArray(width * height * 4),
+    }))
+    const context = document.createElement('canvas').getContext('2d')!
+    Object.assign(context, { getImageData: read })
+    const boot = screen(true)
+    start()
+    render(420)
+    expect(read).not.toHaveBeenCalled()
+    const move = () => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 512, clientY: 380 }))
+    move()
+    render(660)
+    expect(read).toHaveBeenCalled()
+    expect(read.mock.calls[0][2]).toBeLessThan(400)
+    const resource = screen()
+    flight()(resource)
+    boot.remove()
+    render(1540)
+    read.mockClear()
+    move()
+    render(1750)
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it('skips all canvas work for reduced motion and for an unavailable context', () => {
     reduced = true
     const boot = screen(true)

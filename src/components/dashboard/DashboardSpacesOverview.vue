@@ -54,7 +54,7 @@
       <button type="button" class="spov-filter-reset" data-spaces-filter-reset @click="resetAll">{{ t('resetFilters') }}</button>
     </div>
 
-    <SectionLoader v-if="loading && !items.length && !spaces.length" class="dash-loading" aria-busy="true">{{ t('loading') }}</SectionLoader>
+    <SectionLoader scan v-if="loading && !items.length && !spaces.length" class="dash-loading" aria-busy="true">{{ t('loading') }}</SectionLoader>
 
     <div v-else-if="loadError && !items.length && !spaces.length" class="dash-empty" role="alert" data-spaces-error>
       {{ t('spovLoadFailed') }}

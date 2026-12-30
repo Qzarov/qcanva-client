@@ -12,6 +12,8 @@ import {
   watch,
 } from 'vue';
 import { getCurrentUser } from '../../api/client';
+import { planetEnabled } from '../../brand/planet';
+import RevealScan from '../RevealScan.vue';
 import {
   encodeFeedOffsetCursor,
   invalidateRenditionToken,
@@ -209,6 +211,7 @@ const scrubActivity = ref(0);
 let scrubWakeTop = 0;
 const onHeadroomScroll = createHeadroomScrollHandler();
 
+const scanEnabled = planetEnabled();
 const scroller = ref<HTMLElement | null>(null);
 const sizer = ref<HTMLElement | null>(null);
 const width = ref(0);
@@ -228,7 +231,7 @@ const supplementaryByUnit = shallowRef(new Map<string, FeedItem[]>());
 const appliedParams = shallowRef<FeedParams>(props.params);
 type MutableUnitState = { count: number; chunks: Map<number, FeedItem[]> };
 const units = shallowRef(new Map<string, MutableUnitState>());
-const inflight = new Map<string, Promise<void>>();
+const inflight = shallowReactive(new Map<string, Promise<void>>());
 const failed = new Set<string>();
 let epoch = 0;
 
@@ -368,6 +371,12 @@ function unitKeyOf(row: Row): string {
 
 function chunkKey(uk: string, chunk: number): string {
   return `${uk}#${chunk}`;
+}
+
+function pendingRow(row: Row): boolean {
+  const key = unitKeyOf(row);
+  // A single virtual row can span many pages far beyond the overscan.
+  return (row.chunkIndexes ?? [0]).some((chunk) => inflight.has(chunkKey(key, chunk)));
 }
 
 function totalChunksFor(count: number): number {
@@ -4016,7 +4025,11 @@ onBeforeUnmount(() => {
               <span class="pf-share-count">{{ row.share.count }}</span>
             </button>
 
-            <div v-else-if="row.kind === 'placeholder'" class="pf-skeleton"></div>
+            <div
+              v-else-if="row.kind === 'placeholder'"
+              class="pf-skeleton"
+              :data-scan-pending="(scanEnabled && pendingRow(row)) || undefined"
+            ></div>
 
             <template v-else-if="row.kind === 'tiles'">
               <div
@@ -4069,6 +4082,7 @@ onBeforeUnmount(() => {
                 <div
                   v-if="!settledTileImgIds.has(tl.item.fileId)"
                   class="pf-nothumb"
+                  :data-scan-pending="(scanEnabled && !loadedTileImgIds.has(tl.item.fileId) && !isThumbUnavailable(tl.item)) || undefined"
                   :style="tilePlaceholderStyle(tl.item)"
                   :title="isThumbUnavailable(tl.item) ? t('photosThumbUnavailable') : undefined"
                 ></div>
@@ -4122,6 +4136,7 @@ onBeforeUnmount(() => {
       <div
         v-if="status === 'loading' || props.deferLoad || (props.supplementaryLoading && groups.length === 0)"
         class="pf-feed-skeleton"
+        :class="{ 'pf-feed-scanning': scanEnabled }"
         data-testid="photos-feed-skeleton"
         role="status"
         :aria-label="t('photosLoading')"
@@ -4169,6 +4184,8 @@ onBeforeUnmount(() => {
       :activity="scrubActivity"
       @jump="onJump"
     />
+
+    <RevealScan v-if="scanEnabled" :viewport="scroller" />
 
     <div
       v-if="showYandexStack"
@@ -4728,6 +4745,12 @@ onBeforeUnmount(() => {
   background-color: var(--pf-placeholder);
   background-position: center;
   background-repeat: no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pf-feed-scanning .pf-feed-skeleton-tile {
+    background: var(--pf-placeholder);
+    animation: none;
+  }
 }
 @keyframes pf-shimmer {
   0% { background-position: 200% 0; }

@@ -558,7 +558,7 @@
       {{ feedback.message }}
     </div>
 
-    <SectionLoader v-if="loading" class="dash-loading">{{ t('loading') }}</SectionLoader>
+    <SectionLoader v-if="loading" :scan="isLoggedIn" class="dash-loading">{{ t('loading') }}</SectionLoader>
 
     <template v-else>
       <DashboardAccessRequests
