@@ -40,7 +40,7 @@
 import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { wishlists, type WishlistRevealScope, type WishlistSnapshot } from '../api/client';
+import { ApiError, wishlists, type WishlistRevealScope, type WishlistSnapshot } from '../api/client';
 import { resolveResourceImageUrl } from '../canvas/imageUrls';
 import UiButton from '../components/ui/UiButton.vue';
 import WishlistBoard from '../components/wishlist/WishlistBoard.vue';
@@ -84,6 +84,7 @@ const loading = ref(true);
 const error = ref('');
 const shareOpen = ref(false);
 let loadSequence = 0;
+let loadRunId = 0;
 let inFlight = false;
 let reloadAfter = false;
 let unmounted = false;
@@ -125,6 +126,7 @@ async function load(silent = false) {
   }
   if (silent && inFlight) { reloadAfter = true; return; }
   inFlight = true;
+  const runId = ++loadRunId;
   const sequence = ++loadSequence;
   if (!silent) {
     reloadAfter = false;
@@ -146,7 +148,7 @@ async function load(silent = false) {
     if (silent) toast.show(cause instanceof Error && cause.message ? cause.message : t('wlLoadFailed'), 'error');
     else error.value = cause instanceof Error && cause.message ? cause.message : t('wlLoadFailed');
   } finally {
-    if (sequence === loadSequence) {
+    if (runId === loadRunId) {
       inFlight = false;
       loading.value = false;
       if (reloadAfter && !unmounted) { reloadAfter = false; void load(true); }
@@ -193,6 +195,8 @@ useActiveListener(document, 'visibilitychange', () => {
 onBeforeUnmount(() => {
   unmounted = true;
   reloadAfter = false;
+  reorderGen += 1;
+  reorderBase = null;
   clearTimeout(refreshTimer);
 });
 
@@ -277,24 +281,87 @@ async function removeItem(id: string) {
   }
 }
 
+function buildFullReorderIds(currentItems: readonly BoardItem[], requestedIds: readonly string[]): string[] {
+  const liveItems = currentItems.filter((item) => !item.removedByOwner);
+  const unfulfilledById = new Map(liveItems.filter((item) => !item.fulfilled).map((item) => [item.id, item]));
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  for (const id of requestedIds) {
+    if (unfulfilledById.has(id) && !seen.has(id)) {
+      seen.add(id);
+      ordered.push(id);
+    }
+  }
+  const restUnfulfilled = liveItems
+    .filter((item) => !item.fulfilled && !seen.has(item.id))
+    .sort((a, b) => a.order - b.order);
+  for (const item of restUnfulfilled) {
+    seen.add(item.id);
+    ordered.push(item.id);
+  }
+  const fulfilledTail = liveItems
+    .filter((item) => item.fulfilled && !seen.has(item.id))
+    .sort((a, b) => a.order - b.order);
+  for (const item of fulfilledTail) {
+    seen.add(item.id);
+    ordered.push(item.id);
+  }
+  return ordered;
+}
+
 async function reorder(ids: string[]) {
   const gen = ++reorderGen;
+  loadSequence += 1;
   if (!reorderBase) reorderBase = new Map(items.value.map((i) => [i.id, i.order]));
-  const nextOrder = new Map(ids.map((id, index) => [id, index]));
-  let tail = ids.length;
-  for (const item of items.value.filter((i) => !nextOrder.has(i.id)).sort((a, b) => a.order - b.order)) {
-    nextOrder.set(item.id, tail++);
-  }
+  const fullIds = buildFullReorderIds(items.value, ids);
+  const nextOrder = new Map(fullIds.map((id, index) => [id, index]));
   items.value = items.value.map((i) => ({ ...i, order: nextOrder.get(i.id) ?? i.order }));
   try {
-    await wishlists.reorder(templateId.value, ids);
-    if (gen === reorderGen) {
+    await wishlists.reorder(templateId.value, fullIds);
+    if (!unmounted && gen === reorderGen) {
       reorderBase = null;
     } else if (reorderBase) {
       reorderBase = nextOrder;
     }
   } catch (cause) {
-    if (gen === reorderGen) {
+    if (cause instanceof ApiError && cause.status === 400 && !unmounted && gen === reorderGen) {
+      try {
+        const freshSeq = ++loadSequence;
+        const fresh = await wishlists.get(templateId.value, claims.getClaims().map((c) => c.claimToken));
+        if (unmounted || gen !== reorderGen) return;
+        if (freshSeq !== loadSequence) {
+          reorderBase = null;
+          return;
+        }
+        snapshot.value = fresh;
+        const freshItems = toBoardItems(fresh.items);
+        title.value = fresh.title;
+        eventDate.value = fresh.eventDate;
+        description.value = fresh.description;
+        setImageToken(fresh.imageToken, fresh.imageTokenExpiresAt);
+        const retryBase = new Map(freshItems.map((i) => [i.id, i.order]));
+        const retryIds = buildFullReorderIds(freshItems, ids);
+        const retryOrder = new Map(retryIds.map((id, index) => [id, index]));
+        reorderBase = retryBase;
+        items.value = freshItems.map((i) => ({ ...i, order: retryOrder.get(i.id) ?? i.order }));
+        await wishlists.reorder(templateId.value, retryIds);
+        if (!unmounted && gen === reorderGen) {
+          reorderBase = null;
+        } else if (reorderBase) {
+          reorderBase = retryOrder;
+        }
+        return;
+      } catch (retryCause) {
+        if (!unmounted && gen === reorderGen) {
+          const before = reorderBase;
+          reorderBase = null;
+          if (before) items.value = items.value.map((i) => ({ ...i, order: before.get(i.id) ?? i.order }));
+          failToast(retryCause);
+        }
+        return;
+      }
+    }
+    if (!unmounted && gen === reorderGen) {
       const before = reorderBase;
       reorderBase = null;
       if (before) items.value = items.value.map((i) => ({ ...i, order: before.get(i.id) ?? i.order }));
