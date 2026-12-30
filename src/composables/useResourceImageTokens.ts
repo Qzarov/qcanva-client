@@ -5,7 +5,7 @@ import {
   htmlDocuments as htmlDocumentsApi,
   interactiveTemplates as interactiveTemplatesApi,
 } from '../api/client';
-import { isResourceImageUrl, normalizeResourceRouteBase } from '../canvas/imageUrls';
+import { isDocumentAttachmentUrl, isResourceImageUrl, normalizeResourceRouteBase } from '../canvas/imageUrls';
 
 export type SupportedResourceType =
   | 'canvas'
@@ -146,7 +146,7 @@ export function useResourceImageTokens(options: UseResourceImageTokensOptions): 
   }
 
   async function handleImageError(imageId: string, url?: string | null): Promise<boolean> {
-    if (url && !isResourceImageUrl(url)) {
+    if (url && !isResourceImageUrl(url) && !isDocumentAttachmentUrl(url)) {
       return false; // Ignore external images
     }
     if (retriedImages.has(imageId)) {

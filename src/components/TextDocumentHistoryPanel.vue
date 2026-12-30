@@ -44,6 +44,13 @@
 <script setup lang="ts">
 import { computed, type PropType } from 'vue';
 import DOMPurify from 'dompurify';
+import {
+  API_BASE,
+  isDocumentAttachmentUrl,
+  isResourceImageUrl,
+  resolveDocumentImageUrl,
+} from '../canvas/imageUrls';
+import { isSafeMarkdownImageSrc } from '../documents/markdown-viewer';
 import UiModal from './ui/UiModal.vue';
 
 export type TextDocumentHistoryEntry = {
@@ -78,19 +85,69 @@ const props = defineProps({
   canEdit: { type: Boolean, required: true },
   restoring: { type: Boolean, required: true },
   labels: { type: Object as PropType<TextDocumentHistoryLabels>, required: true },
+  documentId: { type: String, default: '' },
+  imageToken: { type: String, default: '' },
 });
+
+function isExternalHttpUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  if (isResourceImageUrl(trimmed) || isDocumentAttachmentUrl(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') {
+      if (parsed.origin === window.location.origin) return false;
+    }
+    if (/^https?:\/\//i.test(API_BASE)) {
+      const apiOrigin = new URL(API_BASE).origin;
+      if (parsed.origin === apiOrigin) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const sanitizedHtml = computed(() => {
   const raw = props.selected?.html ?? '';
   if (!raw) return '';
-  return DOMPurify.sanitize(raw, {
+  if (!DOMPurify.isSupported || typeof document === 'undefined') return '';
+  const fragment = DOMPurify.sanitize(raw, {
     USE_PROFILES: { html: true },
     FORBID_TAGS: [
       'script', 'style', 'iframe', 'object', 'embed', 'form', 'input',
       'svg', 'math', 'noscript', 'template', 'link', 'meta', 'base',
     ],
     FORBID_ATTR: ['style', 'srcdoc', 'formaction'],
+    RETURN_DOM_FRAGMENT: true,
   });
+  const root = document.createElement('div');
+  root.appendChild(fragment);
+  for (const img of Array.from(root.querySelectorAll('img'))) {
+    const rawSrc = img.getAttribute('src');
+    if (rawSrc === null) continue;
+    const allowed = isResourceImageUrl(rawSrc) || isDocumentAttachmentUrl(rawSrc) || isSafeMarkdownImageSrc(rawSrc);
+    if (!allowed) {
+      img.removeAttribute('src');
+      img.removeAttribute('referrerpolicy');
+      continue;
+    }
+    const mapped = resolveDocumentImageUrl(rawSrc, props.documentId, props.imageToken, {
+      snapshotId: props.selected?.id ?? null,
+    });
+    if (!mapped) {
+      img.removeAttribute('src');
+      img.removeAttribute('referrerpolicy');
+      continue;
+    }
+    img.setAttribute('src', mapped);
+    if (isExternalHttpUrl(mapped)) {
+      img.setAttribute('referrerpolicy', 'no-referrer');
+    } else {
+      img.removeAttribute('referrerpolicy');
+    }
+  }
+  return root.innerHTML;
 });
 
 const emit = defineEmits<{

@@ -1,7 +1,13 @@
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { API_BASE, isResourceImageUrl, resolveResourceImageUrl } from '../canvas/imageUrls';
+import {
+  API_BASE,
+  isDocumentAttachmentUrl,
+  isResourceImageUrl,
+  isValidRawEmbed,
+  resolveDocumentImageUrl,
+} from '../canvas/imageUrls';
 import { isSafeMarkdownImageSrc } from '../documents/markdown-viewer';
 
 export interface ImageNodeViewConfig {
@@ -13,7 +19,7 @@ export interface ImageNodeViewConfig {
 function isExternalHttpImageUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!/^https?:\/\//i.test(trimmed)) return false;
-  if (isResourceImageUrl(trimmed)) return false;
+  if (isResourceImageUrl(trimmed) || isDocumentAttachmentUrl(trimmed)) return false;
   try {
     const parsed = new URL(trimmed);
     if (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') {
@@ -38,21 +44,39 @@ function isSafeHubResourceImageSrc(rawSrc: string): boolean {
   if (schemeMatch && schemeMatch[1]?.toLowerCase() !== 'http' && schemeMatch[1]?.toLowerCase() !== 'https') {
     return false;
   }
-  return isResourceImageUrl(trimmed);
+  return isResourceImageUrl(trimmed) || isDocumentAttachmentUrl(trimmed);
 }
 
 function isAllowedImageSrc(rawSrc: string): boolean {
   return isSafeHubResourceImageSrc(rawSrc) || isSafeMarkdownImageSrc(rawSrc);
 }
 
-export function createImageNodeView(config: ImageNodeViewConfig) {
+export function createImageNodeView(
+  config: ImageNodeViewConfig,
+  repainters?: Set<() => void>,
+) {
   return (node: ProseMirrorNode) => {
     const dom = document.createElement('img');
     let current = node;
 
     const getMappedSrc = (rawSrc: string, token: string) => {
       const docId = config.getDocumentId();
-      return resolveResourceImageUrl(rawSrc, 'text-documents', docId, token);
+      return resolveDocumentImageUrl(rawSrc, docId, token);
+    };
+
+    const applyMappedSrc = (mapped: string) => {
+      if (!mapped) {
+        dom.removeAttribute('src');
+        dom.removeAttribute('referrerpolicy');
+        return;
+      }
+      dom.removeAttribute('data-image-broken');
+      dom.src = mapped;
+      if (isExternalHttpImageUrl(mapped)) {
+        dom.referrerPolicy = 'no-referrer';
+      } else {
+        dom.removeAttribute('referrerpolicy');
+      }
     };
 
     const paint = () => {
@@ -63,18 +87,22 @@ export function createImageNodeView(config: ImageNodeViewConfig) {
       } else {
         const token = config.getImageToken();
         const mapped = getMappedSrc(rawSrc, token);
-        dom.src = mapped;
-        if (isExternalHttpImageUrl(mapped)) {
-          dom.referrerPolicy = 'no-referrer';
-        } else {
-          dom.removeAttribute('referrerpolicy');
-        }
+        applyMappedSrc(mapped);
       }
       if (current.attrs.alt) dom.alt = current.attrs.alt;
       else dom.removeAttribute('alt');
       if (current.attrs.title) dom.title = current.attrs.title;
       else dom.removeAttribute('title');
+      if (isValidRawEmbed(current.attrs.rawEmbed)) {
+        dom.setAttribute('data-raw-embed', current.attrs.rawEmbed);
+      } else {
+        dom.removeAttribute('data-raw-embed');
+      }
     };
+
+    dom.addEventListener('load', () => {
+      dom.removeAttribute('data-image-broken');
+    });
 
     dom.addEventListener('error', async () => {
       const rawSrc = (current.attrs.src as string) || '';
@@ -83,16 +111,22 @@ export function createImageNodeView(config: ImageNodeViewConfig) {
       if (refreshed) {
         const nextToken = config.getImageToken();
         const mapped = getMappedSrc(rawSrc, nextToken);
-        dom.src = mapped;
-        if (isExternalHttpImageUrl(mapped)) {
-          dom.referrerPolicy = 'no-referrer';
-        } else {
-          dom.removeAttribute('referrerpolicy');
+        applyMappedSrc(mapped);
+      } else {
+        dom.setAttribute('data-image-broken', 'true');
+        if (!dom.alt) {
+          const fallbackName = rawSrc.split('/').pop() || rawSrc;
+          try {
+            dom.alt = decodeURIComponent(fallbackName);
+          } catch {
+            dom.alt = fallbackName;
+          }
         }
       }
     });
 
     paint();
+    repainters?.add(paint);
 
     return {
       dom,
@@ -101,6 +135,9 @@ export function createImageNodeView(config: ImageNodeViewConfig) {
         current = updatedNode;
         paint();
         return true;
+      },
+      destroy: () => {
+        repainters?.delete(paint);
       },
     };
   };
@@ -117,13 +154,57 @@ export const TextDocumentImageNodeViewExtension = Extension.create<ImageNodeView
     };
   },
 
+  addGlobalAttributes() {
+    return [
+      {
+        types: ['image'],
+        attributes: {
+          rawEmbed: {
+            default: null,
+            parseHTML: (element) => {
+              const raw = element.getAttribute('data-raw-embed');
+              return isValidRawEmbed(raw) ? raw : null;
+            },
+            renderHTML: (attributes: Record<string, unknown>) =>
+              isValidRawEmbed(attributes.rawEmbed)
+                ? { 'data-raw-embed': attributes.rawEmbed }
+                : {},
+          },
+        },
+      },
+    ];
+  },
+
   addProseMirrorPlugins() {
+    const repainters = new Set<() => void>();
+    const options = this.options;
+    let lastDocId = options.getDocumentId();
+    let lastToken = options.getImageToken();
+
     return [
       new Plugin({
         props: {
           nodeViews: {
-            image: createImageNodeView(this.options),
+            image: createImageNodeView(options, repainters),
           },
+        },
+        view() {
+          return {
+            update() {
+              const nextDocId = options.getDocumentId();
+              const nextToken = options.getImageToken();
+              if (nextDocId !== lastDocId || nextToken !== lastToken) {
+                lastDocId = nextDocId;
+                lastToken = nextToken;
+                for (const repaint of repainters) {
+                  repaint();
+                }
+              }
+            },
+            destroy() {
+              repainters.clear();
+            },
+          };
         },
       }),
     ];

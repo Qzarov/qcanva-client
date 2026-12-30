@@ -11,6 +11,7 @@ import { resetExplorerLayoutPrefs } from '../composables/useExplorerLayoutPrefs'
 import { useI18n } from '../composables/useI18n';
 import { resetSpaces } from '../composables/useSpaces';
 import { resetYandexDiskStatus } from '../composables/useYandexDisk';
+import { learnSpaceSources, resetSpaceSources } from '../dashboard/space-sources';
 import DashboardView from './DashboardView.vue';
 
 vi.mock('@capacitor/core', () => ({
@@ -208,6 +209,7 @@ describe('DashboardView private direct-link deep-linking', () => {
     resetDashboardReturnOriginForTests();
     resetExplorerGroupDnd();
     resetExplorerLayoutPrefs();
+    resetSpaceSources();
     resetSpaces();
     resetYandexDiskStatus();
   });
@@ -325,6 +327,43 @@ describe('DashboardView private direct-link deep-linking', () => {
 
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: BUNDLE_ID });
     expect(wrapper.get('[data-testid="dashboard-space-stub"]').text()).toBe(BUNDLE_ID);
+  });
+
+  it('opens the folder of /spaces/<Space>/<folder>, though the folders arrive after the Spaces', async () => {
+    const lists = await resourceFolders.list();
+    let arrive!: () => void;
+    vi.mocked(resourceFolders.list).mockReturnValueOnce(new Promise((resolve) => { arrive = () => resolve(lists); }));
+    const wrapper = mountDashboard({}, '/spaces/shared-album-1/shared-folder-1');
+    await flushPromises();
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: 'shared-album-1' });
+
+    arrive();
+    await flushPromises();
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: 'shared-album-1', folderId: 'shared-folder-1' });
+  });
+
+  it('opens a Yandex folder of a Space by its address as soon as the Space itself is read (B-116)', async () => {
+    const source = { id: '3f2a1b00-0000-4000-8000-000000000001', kind: 'yandex', title: 'Лето' };
+    const wrapper = mountDashboard({}, `/spaces/shared-album-1/${encodeURIComponent('Лето~3f2a1b')}/${encodeURIComponent('День 1')}`);
+    await flushPromises();
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: 'shared-album-1' });
+
+    learnSpaceSources({ id: 'shared-album-1', sources: [source] });
+    await flushPromises();
+    expect((wrapper.vm as any).activeSection).toEqual({
+      kind: 'space', spaceId: 'shared-album-1', yandexSourceId: source.id, yandexSubpath: 'День 1',
+    });
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('leaves the user where they went while the Space was being read (B-116)', async () => {
+    const wrapper = mountDashboard({}, `/spaces/shared-album-1/${encodeURIComponent('Лето~3f2a1b')}`);
+    await flushPromises();
+    dashboardRoute.value = { query: {}, fullPath: '/trash' };
+    await flushPromises();
+    learnSpaceSources({ id: 'shared-album-1', sources: [{ id: '3f2a1b00-0000-4000-8000-000000000001', kind: 'yandex', title: 'Лето' }] });
+    await flushPromises();
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'trash' });
   });
 
   it('opens /files/<id> of a folder shared after the page had loaded', async () => {

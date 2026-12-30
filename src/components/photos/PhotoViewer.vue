@@ -559,9 +559,12 @@
         :item="item"
         :can-favorite="canFavorite"
         hide-open-folder
+        inside-viewer
         @close="closeSideInfo"
         @changed="emit('panel-changed', $event)"
         @select-tag="emit('select-tag', $event)"
+        @open-person="onPanelOpenPerson"
+        @faces-changed="emit('faces-changed')"
       />
     </aside>
   </div>
@@ -672,6 +675,8 @@ const emit = defineEmits<{
   (e: 'albums-changed', change: { fileId: string; albumIds: string[] }): void;
   (e: 'panel-changed', change: { fileId: string; favorite?: boolean; albumIds?: string[] }): void;
   (e: 'select-tag', tag: string): void;
+  (e: 'open-person', personId: string): void;
+  (e: 'faces-changed'): void;
   (e: 'transfer-to-qspace', item: ViewerMediaItem): void;
 }>();
 
@@ -2501,6 +2506,12 @@ function closeSideInfo(): void {
   void nextTick(() => {
     if (!rootEl.value?.contains(document.activeElement)) rootEl.value?.focus();
   });
+}
+
+function onPanelOpenPerson(personId: string): void {
+  sideInfoOpen.value = false;
+  emit('open-person', personId);
+  emit('close');
 }
 
 function toggleSideInfo(): void {

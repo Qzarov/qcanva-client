@@ -90,6 +90,7 @@
           <FeedTreeView
             v-if="viewMode === 'table'"
             :nodes="treeNodes"
+            place-scope="shared"
             :selected-keys="sel.selection.value"
             :preview-of="treePreviewOf"
             :empty-text="t('noFilterMatches')"
@@ -106,6 +107,7 @@
           <FeedTreeTiles
             v-else
             :nodes="treeNodes"
+            place-scope="shared"
             :selected-keys="sel.selection.value"
             :preview-of="treePreviewOf"
             :empty-text="t('noFilterMatches')"

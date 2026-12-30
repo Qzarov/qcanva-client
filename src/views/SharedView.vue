@@ -348,6 +348,7 @@ import {
 } from '../api/shares';
 import { formatFileSize } from '../api/drive';
 import { isMarkdownFile } from '../dashboard/thumb-kinds';
+import { normalizeSafeRelativeImagePath } from '../canvas/imageUrls';
 import { renderMarkdownDocument } from '../documents/markdown-viewer';
 import NotificationBell from '../components/notifications/NotificationBell.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
@@ -589,6 +590,45 @@ function resetSingleMarkdownPreview() {
   singleMarkdownHtml.value = null;
 }
 
+function buildSharedRelativeAssetResolver(shareToken: string, item: PublicShareItemDto) {
+  const relFilePath = item.subPath ?? item.path ?? '';
+  let sourceId = '';
+  let itemId = '';
+  const refUrl = item.downloadUrl || item.streamUrl || '';
+  if (refUrl && refUrl.includes('?')) {
+    try {
+      const parsed = new URL(refUrl, 'http://localhost');
+      sourceId = parsed.searchParams.get('sourceId') || '';
+      itemId = parsed.searchParams.get('itemId') || '';
+    } catch {
+      // ignore malformed URL
+    }
+  }
+  const isYandex =
+    item.origin === 'yandex' ||
+    unlocked.value?.targetType === 'yandex_ref' ||
+    Boolean(sourceId) ||
+    (!item.id && Boolean(relFilePath));
+
+  return (rawRelativePath: string): string | null => {
+    const normalized = normalizeSafeRelativeImagePath(rawRelativePath);
+    if (!normalized) return null;
+    if (!isYandex && item.id) {
+      return sharesApi.relativeAssetUrl(shareToken, { fromFileId: item.id, path: normalized });
+    }
+    if (sourceId && itemId) {
+      return sharesApi.relativeAssetUrl(shareToken, { sourceId, itemId, path: normalized });
+    }
+    if (sourceId && relFilePath) {
+      return sharesApi.relativeAssetUrl(shareToken, { sourceId, fromPath: relFilePath, path: normalized });
+    }
+    if (relFilePath) {
+      return sharesApi.relativeAssetUrl(shareToken, { fromPath: relFilePath, path: normalized });
+    }
+    return null;
+  };
+}
+
 async function loadSingleMarkdownPreview(item: PublicShareItemDto) {
   singleMarkdownAbortController?.abort();
   const controller = new AbortController();
@@ -603,7 +643,10 @@ async function loadSingleMarkdownPreview(item: PublicShareItemDto) {
       maxBytes: MAX_MARKDOWN_PREVIEW_BYTES,
     });
     if (seq !== singleMarkdownRequestSeq) return;
-    singleMarkdownHtml.value = renderMarkdownDocument(text).html;
+    // Single-file shares have no folder access, so relative paths cannot be resolved.
+    singleMarkdownHtml.value = renderMarkdownDocument(text, {
+      resolveImageSrc: () => null,
+    }).html;
   } catch {
     if (controller.signal.aborted || seq !== singleMarkdownRequestSeq) return;
     singleMarkdownHtml.value = null;
@@ -631,7 +674,9 @@ async function loadMarkdownPreview(item: PublicShareItemDto) {
       maxBytes: MAX_MARKDOWN_PREVIEW_BYTES,
     });
     if (seq !== markdownRequestSeq) return;
-    markdownHtml.value = renderMarkdownDocument(text).html;
+    markdownHtml.value = renderMarkdownDocument(text, {
+      resolveImageSrc: buildSharedRelativeAssetResolver(token.value, item),
+    }).html;
   } catch {
     if (controller.signal.aborted || seq !== markdownRequestSeq) return;
     closePreview();

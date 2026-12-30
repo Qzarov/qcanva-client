@@ -1,6 +1,7 @@
 import { clearTabs } from '../tabs/registry';
 import { resolveApiBase } from './hubOverride';
 import { planErrorText } from './plan-errors';
+import { formatClipboardImageFileName } from '../canvas/imageUrls';
 import type { HubBody, HubResponse, ItemOf } from './hub-types';
 export const API_BASE = resolveApiBase();
 
@@ -686,6 +687,8 @@ export type BacklinkItem = { id: string; title: string; accessible: boolean };
 export type TextDocumentMarkdown = HubResponse<'/api/text-documents/{id}/markdown', 'get'>;
 export type TextDocumentPutMarkdownBody = HubBody<'/api/text-documents/{id}/markdown', 'put'>;
 export type TextDocumentPutMarkdownResult = HubResponse<'/api/text-documents/{id}/markdown', 'put'>;
+export type TextDocumentAttachmentUploadResult = HubResponse<'/api/text-documents/{id}/attachments', 'post'>;
+export type TextDocumentAttachmentStorage = TextDocumentAttachmentUploadResult['storage'];
 
 /** The Yandex Disk file a document is bound to; the hub sends it to the owner only. */
 export type TextDocumentExternalSource = NonNullable<
@@ -699,7 +702,36 @@ export const textDocuments = {
     request<any>('/text-documents', { method: 'POST', body: JSON.stringify(payload) }),
   get: (id: string) => request<{ document: any; role: string; imageToken?: string; imageTokenExpiresAt?: string }>(`/text-documents/${id}`, { skipAuthRedirect: true }),
   refreshImageToken: (id: string) =>
-    request<{ imageToken: string; imageTokenExpiresAt: string }>(`/text-documents/${id}/image-token`, { method: 'POST' }),
+    request<{ imageToken: string; imageTokenExpiresAt: string }>(`/text-documents/${id}/image-token`, { method: 'POST', skipAuthRedirect: true }),
+  uploadAttachment: async (id: string, file: File): Promise<TextDocumentAttachmentUploadResult> => {
+    validateImageUpload(file);
+    const uploadName = formatClipboardImageFileName(file);
+    const form = new FormData();
+    form.append('file', file, uploadName);
+    const token = getToken();
+    const shareToken = activeShareTokenFromLocation();
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    if (shareToken) headers['X-Share-Token'] = shareToken;
+    const res = await fetch(`${API_BASE}/text-documents/${encodeURIComponent(id)}/attachments`, {
+      method: 'POST',
+      headers,
+      body: form,
+      ...(shareToken ? { credentials: 'include' as const } : {}),
+    });
+    if (!res.ok) {
+      let body: any = {};
+      try { body = await res.json(); } catch { /* ignore */ }
+      if (res.status === 413) {
+        throw new ApiError(413, planErrorText(body) || 'Файл слишком большой. Максимальный размер — 50 МБ.', body ?? {});
+      }
+      if (res.status === 415) {
+        throw new ApiError(415, 'Неподдерживаемый формат файла. Можно загрузить PNG, JPG, WEBP или GIF.', body ?? {});
+      }
+      throw new ApiError(res.status, planErrorText(body) || body?.message || `Upload failed (${res.status})`, body ?? {});
+    }
+    return res.json();
+  },
   snapshot: (id: string) => request<any>(`/text-documents/${id}/snapshot`, { skipAuthRedirect: true }),
   update: (id: string, payload: Record<string, unknown>) =>
     request<any>(`/text-documents/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),

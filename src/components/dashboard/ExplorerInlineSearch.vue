@@ -301,6 +301,32 @@
               </div>
             </div>
 
+            <!-- People facets (T-039: AND intersection, live scope counts) -->
+            <div v-if="!hasCustomFacets && peopleOptions.length > 0" class="s2-fpop-section">
+              <div class="s2-section-label" data-testid="s2-people-heading">{{ t('gallerySearchPeople') }}</div>
+              <div class="s2-chip-row" role="group" :aria-label="t('gallerySearchPeople')" data-testid="s2-people-facets">
+                <button
+                  v-for="person in peopleOptions"
+                  :key="person.id"
+                  type="button"
+                  class="s2-soft-btn s2-person-chip"
+                  :class="{ active: selectedPeopleSet.has(person.id) }"
+                  :aria-pressed="selectedPeopleSet.has(person.id)"
+                  :data-s2-person-chip="person.id"
+                  @click="emit('toggle-person', person.id)"
+                >
+                  <img
+                    v-if="person.thumbUrl"
+                    class="s2-person-ava"
+                    :src="resolveFacetThumb(person.thumbUrl)"
+                    alt=""
+                  />
+                  <span>{{ person.name.trim() || t('galleryPeopleUnnamed') }}</span>
+                  <span class="s2-facet-count">{{ person.count }}</span>
+                </button>
+              </div>
+            </div>
+
             <!-- Candidate-Scoped Tags (AND narrowing, zero fake tags) -->
             <div v-if="!hasCustomFacets && resolvedTagOptions.length > 0" class="s2-fpop-section">
               <div class="s2-section-label" data-testid="s2-tags-heading">{{ unifiedTagsHeading }}</div>
@@ -515,6 +541,13 @@ export interface InlineSearchAlbum {
   coverUrl?: string | null;
 }
 
+export interface InlineSearchPersonOption {
+  id: string;
+  name: string;
+  count: number;
+  thumbUrl?: string | null;
+}
+
 export interface InlineSearchItem {
   id: string;
   title: string;
@@ -546,6 +579,8 @@ import {
   Video,
   X,
 } from '@lucide/vue';
+import { API_BASE } from '../../api/client';
+import { resolveDownloadUrl } from '../../api/drive';
 import SpaceIcon from '../SpaceIcon.vue';
 import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { registerBackHandler } from '../../composables/useBackHandler';
@@ -572,6 +607,10 @@ const props = withDefaults(defineProps<{
   typeOptions?: readonly InlineSearchTypeOption[];
   /** Candidate-scoped tag facets with counts (overrides tags/mlTags when provided). */
   tagOptions?: readonly InlineSearchTagOption[];
+  /** Candidate-scoped recognized people facets (T-039). */
+  peopleOptions?: readonly InlineSearchPersonOption[];
+  /** Active selected recognized people IDs. */
+  selectedPeople?: readonly string[];
   /** Manual tags (merged with mlTags when tagOptions is omitted). */
   tags?: readonly string[];
   /** Semantic/ML tags (merged with tags when tagOptions is omitted). */
@@ -605,6 +644,8 @@ const props = withDefaults(defineProps<{
   selectedTypes: undefined,
   typeOptions: undefined,
   tagOptions: undefined,
+  peopleOptions: () => [],
+  selectedPeople: () => [],
   tags: () => [],
   mlTags: () => [],
   selectedTags: undefined,
@@ -631,6 +672,7 @@ const emit = defineEmits<{
   'update:selectedTags': [tags: string[]];
   'update:mobileExpanded': [expanded: boolean];
   'toggle-tag': [tag: string];
+  'toggle-person': [personId: string];
   'reset-filters': [];
   'toggle-custom-facet': [groupKey: string, optionKey: string];
   'select-folder': [folderId: string];
@@ -850,11 +892,19 @@ const activeTypeCount = computed(() => {
 const hasCustomFacets = computed(() => props.customFacetGroups.length > 0);
 const visibleCustomFacetGroups = computed(() => props.customFacetGroups.filter((group) => group.options.length > 0));
 
+const selectedPeopleSet = computed(() => new Set(props.selectedPeople ?? []));
+
+function resolveFacetThumb(url: string): string {
+  if (url.startsWith('data:') || url.startsWith('blob:') || url.startsWith('http')) return url;
+  return resolveDownloadUrl(url, API_BASE);
+}
+
 const activeFilterCount = computed(() => (
   hasCustomFacets.value
     ? countActiveFacetOptions(props.customFacetGroups) + Math.max(0, props.extraFilterCount ?? 0)
     : activeTypeCount.value
       + effectiveSelectedTags.value.length
+      + selectedPeopleSet.value.size
       + Math.max(0, props.extraFilterCount ?? 0)
 ));
 
@@ -2472,6 +2522,15 @@ defineExpose({
     border-radius: 999px;
     flex: none;
   }
+}
+
+.s2-person-ava {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  margin-left: -3px;
+  flex: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

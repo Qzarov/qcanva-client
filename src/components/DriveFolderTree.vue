@@ -91,10 +91,17 @@ const { t } = useI18n();
   gap: 4px;
   padding: 4px 8px;
   border-radius: 8px;
-  transition: background 0.15s;
+  border: 1px solid transparent;
+  transition: background 0.15s, border-color 0.15s;
 }
 
-.drive-tree-item.active { background: rgba(255, 255, 255, 0.06); }
+.drive-tree-item:hover:not(.active) { background: var(--ui-glass-btn-hover, var(--ui-surface-subtle)); }
+
+.drive-tree-item.active {
+  background-color: var(--ui-glass-accent-bg, var(--ui-brand-soft));
+  background-image: var(--ui-glass-accent-tint, none);
+  border-color: var(--ui-glass-accent-border, transparent);
+}
 
 .drive-tree-expand-btn {
   display: flex;
@@ -105,7 +112,7 @@ const { t } = useI18n();
   border-radius: 4px;
   border: 0;
   background: transparent;
-  color: var(--ui-text-muted, #a8c6a8);
+  color: var(--ui-text-muted);
   cursor: pointer;
 }
 
@@ -121,13 +128,19 @@ const { t } = useI18n();
   background: transparent;
   border: 0;
   padding: 4px 0;
-  color: var(--ui-text, #f8fff8);
+  color: var(--ui-text);
   font-size: 13px;
   text-align: left;
   cursor: pointer;
 }
 
-.drive-tree-folder-icon { color: var(--ui-accent-strong, #8cff8c); flex-shrink: 0; }
+.drive-tree-item.active .drive-tree-label-btn {
+  color: var(--ui-glass-accent-text, var(--ui-accent-strong));
+  font-weight: 600;
+}
+
+.drive-tree-folder-icon { color: var(--ui-accent-strong); flex-shrink: 0; }
+.drive-tree-item.active .drive-tree-folder-icon { color: var(--ui-glass-accent-text, var(--ui-accent-strong)); }
 
 .drive-tree-name {
   white-space: nowrap;

@@ -150,7 +150,9 @@ export const DOCUMENT_NODES: NodeSpec[] = [
     group: "block",
     tag: "img",
     selfClosing: true,
-    attrs: ["src", "alt", "title", "blockId"],
+    // `rawEmbed` holds an original Obsidian wikilink embed (e.g. `![[photo.jpg|640]]`)
+    // so editing surrounding text or exporting without `source` never rewrites it into `![]()`.
+    attrs: ["src", "alt", "title", "blockId", "rawEmbed"],
     // An image is a block: its alt text must not run into the next block's
     // text, or "Schema" followed by "After" becomes the unsearchable
     // "SchemaAfter".

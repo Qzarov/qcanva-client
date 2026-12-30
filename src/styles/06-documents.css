@@ -1097,6 +1097,14 @@ body.text-doc-outline-resizing {
   border-radius: var(--radius-xs);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
+.text-doc-paper .ProseMirror img[data-image-broken="true"] {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px dashed var(--content-document-border);
+  background: var(--content-document-surface-readonly);
+  color: var(--content-document-text-muted);
+  font-size: 13px;
+}
 .text-doc-paper .ProseMirror img.ProseMirror-selectednode {
   outline: 2px solid var(--color-brands);
   outline-offset: 2px;

@@ -175,6 +175,8 @@
         :can-edit="canEditContent"
         :restoring="restoringHistory"
         :labels="historyLabels"
+        :document-id="resolvedId"
+        :image-token="imageToken"
         @close="closeHistory"
         @select="openHistoryEntry"
         @restore="restoreSelectedHistory"
@@ -590,7 +592,8 @@ import { canMoveCurrentTableLine, moveCurrentTableLine, type TableAxis } from '.
 import { yUndoPluginKey } from 'y-prosemirror';
 import { TextSelection } from '@tiptap/pm/state';
 import * as Y from 'yjs';
-import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, resolveDrivePath, resourceFolders, setToken, textDocuments, uploadImage, type BacklinkItem, type MentionResolution, type TextDocumentExternalSource } from '../api/client';
+import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, resolveDrivePath, resourceFolders, setToken, textDocuments, type BacklinkItem, type MentionResolution, type TextDocumentExternalSource } from '../api/client';
+import { encodeMarkdownImagePath, formatClipboardImageFileName, isSafeRelativeImagePath } from '../canvas/imageUrls';
 import { driveApi } from '../api/drive';
 import { yandexDisk } from '../api/yandexDisk';
 import { getPublicOrigin } from '../api/public-origin';
@@ -899,30 +902,67 @@ export default defineComponent({
     const uploadingImage = ref(false);
     const activityJournal = useActivityJournal();
 
+    const attachmentErrorMessage = (err: unknown): string => {
+      const code = err instanceof ApiError && typeof err.body?.code === 'string'
+        ? err.body.code
+        : (err && typeof err === 'object' && typeof (err as { body?: { code?: unknown } }).body?.code === 'string'
+          ? (err as { body: { code: string } }).body.code
+          : '');
+      switch (code) {
+        case 'yandex_disconnected':
+          return t('attachmentYandexDisconnected');
+        case 'yandex_quota_exceeded':
+          return t('attachmentYandexQuotaExceeded');
+        case 'yandex_unavailable':
+          return t('attachmentYandexUnavailable');
+        case 'attachments_path_is_file':
+          return t('attachmentPathIsFile');
+        default:
+          break;
+      }
+      const status = err instanceof ApiError
+        ? err.status
+        : (err && typeof err === 'object' && typeof (err as { status?: unknown }).status === 'number'
+          ? (err as { status: number }).status
+          : undefined);
+      if (status === 403 && (!isAuthenticated() || currentUser.value?.accessMode === 'resource-password')) {
+        return t('attachmentUploadAuthRequired');
+      }
+      if (err instanceof Error && err.message) return err.message;
+      return t('failedUploadImage');
+    };
+
     const insertImages = async (files: File[]) => {
-      if (!canEditContent.value || !files.length) return;
+      if (!canEditContent.value || !files.length || !resolvedId.value) return;
       uploadingImage.value = true;
       try {
         for (const file of files) {
+          const uploadName = formatClipboardImageFileName(file);
+          const uploadFile = uploadName !== file.name
+            ? new File([file], uploadName, { type: file.type, lastModified: file.lastModified })
+            : file;
           const taskId = activityJournal.startTask({
             kind: 'upload',
-            title: file.name || t('activityJournalImageUploadTitle'),
+            title: uploadName || t('activityJournalImageUploadTitle'),
             progress: null,
             cancellable: false,
           });
           try {
             // Upload first: a local blob URL would be meaningless to collaborators.
-            const { url } = await uploadImage(file);
-            if (!url) throw new Error(t('noImageUrlFromServer'));
+            const uploaded = await textDocuments.uploadAttachment(resolvedId.value, uploadFile);
+            const rawSrc = uploaded?.src;
+            if (!rawSrc) throw new Error(t('noImageUrlFromServer'));
+            const finalSrc = isSafeRelativeImagePath(rawSrc) ? encodeMarkdownImagePath(rawSrc) : rawSrc;
             activityJournal.completeTask(taskId);
-            editor.value?.chain().focus().setImage({ src: url, alt: file.name }).run();
-          } catch (uploadErr: any) {
-            activityJournal.failTask(taskId, uploadErr?.message || t('failedUploadImage'));
-            throw uploadErr;
+            editor.value?.chain().focus().setImage({ src: finalSrc, alt: uploaded.fileName || uploadName }).run();
+          } catch (uploadErr: unknown) {
+            const message = attachmentErrorMessage(uploadErr);
+            activityJournal.failTask(taskId, message);
+            throw new Error(message);
           }
         }
-      } catch (err: any) {
-        showToast(err?.message || t('failedUploadImage'), 'error');
+      } catch (err: unknown) {
+        showToast(attachmentErrorMessage(err), 'error');
       } finally {
         uploadingImage.value = false;
       }
@@ -3356,6 +3396,7 @@ export default defineComponent({
       focusEditor,
       focusEditorStart,
       resolvedId,
+      imageToken,
       slug,
       showToast,
     };

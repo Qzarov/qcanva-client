@@ -56,8 +56,8 @@ import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
+import { isFacesEnabled } from '../../photos/facesFlag';
 import { useSpaces } from '../../composables/useSpaces';
-import { useSpaceOwners } from '../../composables/useSpaceOwners';
 import SpaceOwnerMark from '../SpaceOwnerMark.vue';
 import { useToast } from '../../composables/useToast';
 import { useYandexDisk } from '../../composables/useYandexDisk';
@@ -147,8 +147,6 @@ const rootEl = ref<HTMLElement | null>(null);
 const prefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
 const { spaces, load: loadSpaces } = useSpaces();
-const { ownerNameOf, ensure: ensureSpaceOwners } = useSpaceOwners();
-watch(spaces, (list) => ensureSpaceOwners(list), { immediate: true });
 const { status: yandexStatus, load: loadYandex, noteError: noteYandexError } = useYandexDisk();
 
 const showFilesInTree = computed(() => prefs.showFilesInTree.value);
@@ -160,7 +158,7 @@ interface UnifiedAlbumEntry {
   count: number;
   coverFileIds: string[];
   role?: SpaceRole;
-  ownerId?: string;
+  ownerName: string | null;
 }
 
 const albumsList = computed<UnifiedAlbumEntry[]>(() => {
@@ -174,7 +172,7 @@ const albumsList = computed<UnifiedAlbumEntry[]>(() => {
         name: item.name,
         count: sp.mediaCount ?? sp.itemCount ?? sp.count ?? sp.sourceCount ?? 0,
         coverFileIds: sp.coverFileIds ?? [],
-        ownerId: sp.ownerId,
+        ownerName: sp.owner?.name || null,
         role: sp.role,
       };
     });
@@ -1544,7 +1542,7 @@ function onFolderContextMenu(event: MouseEvent, folder: GalleryStorageFolder): v
 }
 
 function onSelectSection(section: GallerySection): void {
-  if (section === 'people') return;
+  if (section === 'people' && !isFacesEnabled()) return;
   collapseUnrelatedFolders(null, false);
   collapseUnrelatedYandexPaths(null);
   emit('select-section', section);
@@ -1585,7 +1583,9 @@ const libItems = computed<Array<{
 }>>(() => [
   { key: 'library', label: t('galleryLibrary'), count: props.counts.library, icon: ImageIcon },
   { key: 'photos', label: t('galleryPhotosOnly'), count: props.counts.photos, icon: Camera },
-  { key: 'people', label: t('galleryPeople'), soon: true, icon: Users },
+  isFacesEnabled()
+    ? { key: 'people', label: t('galleryPeople'), count: props.counts.people, icon: Users }
+    : { key: 'people', label: t('galleryPeople'), soon: true, icon: Users },
   { key: 'favorites', label: t('galleryFavorites'), count: props.counts.favorites, icon: Heart },
   { key: 'mine', label: t('galleryMine'), count: props.counts.mine, icon: Crown },
   { key: 'recent', label: t('galleryRecent'), count: props.counts.recent, icon: Clock },
@@ -1937,7 +1937,7 @@ onBeforeUnmount(() => {
             <img v-if="albumCovers[alb.id]" :src="albumCovers[alb.id]" alt="" loading="lazy" />
             <SpaceIcon v-else :size="13" class="gs-cover-ph" />
             </span>
-            <SpaceOwnerMark v-if="alb.role" corner :mine="alb.role === 'owner'" :name="ownerNameOf(alb)" />
+            <SpaceOwnerMark v-if="alb.role" corner :mine="alb.role === 'owner'" :name="alb.ownerName" />
           </span>
           <span class="gs-name">{{ alb.name }}</span>
           <span class="gs-meta">{{ alb.count }}</span>

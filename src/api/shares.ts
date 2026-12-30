@@ -1,4 +1,5 @@
 import { API_BASE, getAccessToken, request } from './client';
+import type { HubQuery } from './hub-types';
 import type { ShareViewerState } from './sharedMounts';
 
 export const MAX_PUBLIC_TEXT_BYTES = 2 * 1024 * 1024;
@@ -365,6 +366,20 @@ export const sharesApi = {
     const query = search.toString();
     const base = API_BASE.replace(/\/$/, '');
     return `${base}/s/${encodeURIComponent(token)}/download${query ? `?${query}` : ''}`;
+  },
+
+  relativeAssetUrl: (
+    token: string,
+    opts: HubQuery<'/api/s/{token}/relative-asset', 'get'>,
+  ) => {
+    const search = new URLSearchParams();
+    search.set('path', opts.path);
+    if (opts.fromFileId) search.set('fromFileId', opts.fromFileId);
+    if (opts.fromPath) search.set('fromPath', opts.fromPath);
+    if (opts.sourceId) search.set('sourceId', opts.sourceId);
+    if (opts.itemId) search.set('itemId', opts.itemId);
+    const base = API_BASE.replace(/\/$/, '');
+    return `${base}/s/${encodeURIComponent(token)}/relative-asset?${search.toString()}`;
   },
 
   fetchPublicFileText: async (
