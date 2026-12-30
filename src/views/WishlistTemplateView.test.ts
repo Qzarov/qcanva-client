@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   addItem: vi.fn(), updateSettings: vi.fn(), reserveInternal: vi.fn(), cancelInternal: vi.fn(), confirm: vi.fn(),
 }));
 vi.mock('../api/client', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api/client')>()), wishlists: api }));
+import { ApiError } from '../api/client';
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: 't1' }, query: {} }),
   useRouter: () => ({ push: vi.fn() }),
@@ -238,10 +239,12 @@ describe('WishlistTemplateView', () => {
     const wrapper = mountView();
     await flushPromises();
 
-    // First reorder: ['b', 'a']
+    // First reorder: ['b', 'a'] -> must include fulfilled 'f1' in API payload so hub activeItems check passes
     await wrapper.findAll('[data-testid="wl-card"]')[0]!.trigger('keydown', { key: 'ArrowDown', altKey: true });
-    // Second reorder before first settles: ['a', 'b']
+    expect(api.reorder).toHaveBeenNthCalledWith(1, 't1', ['b', 'a', 'f1']);
+    // Second reorder before first settles: ['a', 'b'] -> ['a', 'b', 'f1']
     await wrapper.findAll('[data-testid="wl-card"]')[0]!.trigger('keydown', { key: 'ArrowDown', altKey: true });
+    expect(api.reorder).toHaveBeenNthCalledWith(2, 't1', ['a', 'b', 'f1']);
     reject1(new Error('old reorder'));
     await flushPromises();
     expect(wrapper.findAll('[data-testid="wl-card"]').map((c) => c.attributes('data-item-id'))).toEqual(['a', 'b']);
@@ -254,6 +257,88 @@ describe('WishlistTemplateView', () => {
     await wrapper.get('[data-testid="wl-unfulfil"]').trigger('click');
     await flushPromises();
     expect(wrapper.findAll('[data-testid="wl-card"]').map((c) => c.attributes('data-item-id'))).toEqual(['a', 'b', 'f1']);
+  });
+
+  it('owner: recovers from 400 active-items mismatch on a stale tab by reloading and retrying reorder once', async () => {
+    api.get
+      .mockResolvedValueOnce(snapshot('owner', [
+        ownerItem('a', 0),
+        ownerItem('b', 1),
+        ownerItem('stale-removed', 2),
+      ]))
+      .mockResolvedValueOnce(snapshot('owner', [
+        ownerItem('a', 0),
+        ownerItem('b', 1),
+        ownerItem('c-added-elsewhere', 2),
+        ownerItem('f1', 3, { fulfilled: true }),
+      ]));
+    api.reorder
+      .mockRejectedValueOnce(new ApiError(400, 'itemIds must list every active item exactly once'))
+      .mockResolvedValueOnce({ itemIds: ['b', 'a', 'c-added-elsewhere', 'f1'] });
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    // Move 'a' down past 'b': stale local list sends ['b', 'a', 'stale-removed'], gets 400, reloads, and retries with ['b', 'a', 'c-added-elsewhere', 'f1'].
+    await wrapper.findAll('[data-testid="wl-card"]')[0]!.trigger('keydown', { key: 'ArrowDown', altKey: true });
+    await flushPromises();
+
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(api.reorder).toHaveBeenCalledTimes(2);
+    expect(api.reorder).toHaveBeenNthCalledWith(1, 't1', ['b', 'a', 'stale-removed']);
+    expect(api.reorder).toHaveBeenNthCalledWith(2, 't1', ['b', 'a', 'c-added-elsewhere', 'f1']);
+    expect(wrapper.findAll('[data-testid="wl-card"]').map((c) => c.attributes('data-item-id'))).toEqual([
+      'b',
+      'a',
+      'c-added-elsewhere',
+    ]);
+    expect(useToast().toasts.value).toHaveLength(0);
+  });
+
+  it('owner: stale background load resolving after reorder 400-recovery does not overwrite new order, and unmount suppresses toast', async () => {
+    vi.useFakeTimers();
+    let resolveBackgroundGet!: (value: any) => void;
+    api.get
+      .mockResolvedValueOnce(snapshot('owner', [ownerItem('a', 0), ownerItem('b', 1)]))
+      .mockImplementationOnce(() => new Promise((r) => { resolveBackgroundGet = r; }))
+      .mockResolvedValueOnce(snapshot('owner', [ownerItem('a', 0, { fulfilled: true }), ownerItem('b', 1), ownerItem('c', 2)]));
+    api.reorder
+      .mockRejectedValueOnce(new ApiError(400, 'itemIds must list every active item exactly once'))
+      .mockResolvedValueOnce({ itemIds: ['b', 'c', 'a'] });
+
+    const origDesc = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    const wrapper = mountView();
+    try {
+      await flushPromises();
+      // Start background load(true) via visibilitychange BEFORE the user drags
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(350);
+      expect(api.get).toHaveBeenCalledTimes(2);
+
+      // User reorders while background load(true) is still in flight -> 400 -> fresh get -> 'a' became fulfilled, so retry sends ['b', 'c', 'a']
+      await wrapper.findAll('[data-testid="wl-card"]')[0]!.trigger('keydown', { key: 'ArrowDown', altKey: true });
+      await flushPromises();
+      expect(api.reorder).toHaveBeenNthCalledWith(2, 't1', ['b', 'c', 'a']);
+
+      // Now the older background load(true) resolves with stale pre-reorder snapshot: must be ignored without wedging inFlight
+      resolveBackgroundGet(snapshot('owner', [ownerItem('a', 0), ownerItem('b', 1)]));
+      await flushPromises();
+      expect(wrapper.findAll('[data-testid="wl-card"]').map((c) => c.attributes('data-item-id'))).toEqual(['b', 'c']);
+
+      // Unmount while a subsequent failing reorder is in flight: must NOT leak an error toast
+      let rejectAfterUnmount!: (e: Error) => void;
+      api.reorder.mockReturnValueOnce(new Promise((_, r) => { rejectAfterUnmount = r; }));
+      await wrapper.findAll('[data-testid="wl-card"]')[0]!.trigger('keydown', { key: 'ArrowDown', altKey: true });
+      wrapper.unmount();
+      rejectAfterUnmount(new ApiError(400, 'itemIds must list every active item exactly once'));
+      await flushPromises();
+      expect(useToast().toasts.value).toHaveLength(0);
+    } finally {
+      if (origDesc) Object.defineProperty(document, 'visibilityState', origDesc);
+      else delete (document as { visibilityState?: unknown }).visibilityState;
+      vi.useRealTimers();
+    }
   });
 
   it('refreshes debounced on visibilitychange and KeepAlive activation without overlapping loads', async () => {

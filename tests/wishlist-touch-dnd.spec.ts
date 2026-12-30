@@ -118,3 +118,47 @@ test('cards of different heights do not swap back and forth under a still finger
   expect(orders.length).toBeGreaterThan(1);
   await finger.up(touch);
 });
+
+test('B-145: mobile touch reorder includes fulfilled items in order payload and passes strict hub active-item check', async ({ page }) => {
+  const activeWishes = [
+    { id: 'w-0', title: 'Желание 0', description: 'Первое', url: null, imageUrl: null, priority: 'normal', allowMultiple: false, fulfilled: false, archivedAt: null, order: 0 },
+    { id: 'w-1', title: 'Желание 1', description: 'Второе', url: null, imageUrl: null, priority: 'high', allowMultiple: false, fulfilled: false, archivedAt: null, order: 1 },
+    { id: 'w-done', title: 'Уже подарили', description: 'Исполнено', url: null, imageUrl: null, priority: 'normal', allowMultiple: false, fulfilled: true, archivedAt: null, order: 2 },
+  ];
+  const { saved, errors } = await openWishlist(page, { role: 'owner', viewerMode: 'owner', items: activeWishes });
+  const touch = await page.context().newCDPSession(page);
+
+  await page.route('http://localhost:3001/api/interactive-templates/wl-1/wishlist/order', (route) => {
+    const { itemIds } = route.request().postDataJSON() as { itemIds: string[] };
+    const unique = new Set(itemIds);
+    if (
+      unique.size !== itemIds.length ||
+      itemIds.length !== activeWishes.length ||
+      !activeWishes.every((w) => unique.has(w.id))
+    ) {
+      return route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'itemIds must list every active item exactly once' }),
+      });
+    }
+    saved.push(itemIds);
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ itemIds }) });
+  });
+
+  const from = await middle(page, 'w-0');
+  const to = await middle(page, 'w-1');
+  const y0 = from.top + 20;
+  await finger.down(touch, from.x, y0);
+  await page.waitForTimeout(420);
+  await expect(page.locator('.wl-drag-proxy')).toHaveCount(1);
+  await glide(page, touch, from.x, y0, to.y);
+  await finger.up(touch);
+  await expect(page.locator('.wl-drag-proxy')).toHaveCount(0);
+
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0]).toEqual(['w-1', 'w-0', 'w-done']);
+  expect(await order(page)).toEqual(['w-1', 'w-0']);
+  await expect(page.locator('.toast-error, [role="alert"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
