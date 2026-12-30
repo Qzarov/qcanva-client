@@ -49,8 +49,8 @@ describe('synchronous first-paint theme bootstrap', () => {
     ['graphite', 'teal', 'light', '#e4e5e9'],
     ['hearth', 'amber', 'dark', '#141210'],
     ['hearth', 'amber', 'light', '#e8e4dd'],
-    ['pulsar', 'sapphire', 'dark', '#100c20'],
-    ['pulsar', 'sapphire', 'light', '#eeeafa'],
+    ['pulsar', 'sapphire', 'dark', '#10101b'],
+    ['pulsar', 'sapphire', 'light', '#f6f7f9'],
   ])('applies palette=%s accent=%s theme=%s synchronously', (palette, accent, theme, themeColor) => {
     const store: Record<string, string> = {
       'qcanva:theme:v1': theme,

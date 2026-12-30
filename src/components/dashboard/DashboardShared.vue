@@ -55,7 +55,7 @@
       />
     </FeedCurtain>
 
-    <div v-if="loading && !items.length && !pendingItems.length" class="dash-loading" aria-busy="true">{{ t('loading') }}</div>
+    <SectionLoader v-if="loading && !items.length && !pendingItems.length" class="dash-loading" aria-busy="true">{{ t('loading') }}</SectionLoader>
 
     <div v-else-if="loadError && !items.length && !pendingItems.length" class="dash-empty" role="alert" data-shared-error>
       {{ t('sharedLoadFailed') }}
@@ -284,6 +284,7 @@
 </template>
 
 <script setup lang="ts">
+import SectionLoader from '../SectionLoader.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { CalendarDays, HardDrive, Inbox, KeyRound, Shapes, User, X } from '@lucide/vue';

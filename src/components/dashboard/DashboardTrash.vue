@@ -15,7 +15,7 @@
         {{ error }}
         <button type="button" class="dash-empty-reset" @click="load">{{ t('driveTryAgain') }}</button>
       </div>
-      <div v-else-if="!loaded" class="dash-empty">{{ t('driveLoading') }}</div>
+      <SectionLoader v-else-if="!loaded" class="dash-empty">{{ t('driveLoading') }}</SectionLoader>
       <p v-else-if="!items.length" class="dash-empty" data-trash-empty>{{ t('driveTrashEmpty') }}</p>
       <ul v-else class="trash-list" data-trash-list>
         <li v-for="item in items" :key="item.id" class="trash-row" :data-trash-item="item.id">
@@ -59,6 +59,7 @@
 </template>
 
 <script setup lang="ts">
+import SectionLoader from '../SectionLoader.vue';
 import { onMounted, ref } from 'vue';
 import { File as FileIcon, Image as ImageIcon, RotateCcw, Trash2, Video } from '@lucide/vue';
 import { driveApi, formatFileSize, type DriveItem } from '../../api/drive';

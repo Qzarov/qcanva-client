@@ -26,7 +26,7 @@ export const PALETTE_PAGE_COLORS: Record<ThemePalette, { dark: string; light: st
   twilight: { dark: '#0e1326', light: '#e4e6ee' },
   graphite: { dark: '#131417', light: '#e4e5e9' },
   hearth: { dark: '#161413', light: '#e8e4dd' },
-  pulsar: { dark: '#120e24', light: '#eeeafa' },
+  pulsar: { dark: '#14131f', light: '#f6f7f9' },
 };
 
 export const PALETTE_META_THEME_COLORS: Record<ThemePalette, { dark: string; light: string }> = {
@@ -34,7 +34,7 @@ export const PALETTE_META_THEME_COLORS: Record<ThemePalette, { dark: string; lig
   twilight: { dark: '#0c1021', light: '#e4e6ee' },
   graphite: { dark: '#111216', light: '#e4e5e9' },
   hearth: { dark: '#141210', light: '#e8e4dd' },
-  pulsar: { dark: '#100c20', light: '#eeeafa' },
+  pulsar: { dark: '#10101b', light: '#f6f7f9' },
 };
 
 const PALETTE_SET = new Set<string>(THEME_PALETTES);

@@ -311,19 +311,19 @@
 }
 
 [data-palette="pulsar"] .q-loading-screen {
-  --glow: #d6c3ff;
+  --glow: #e9e1f9;
   --dot: #7248ae35;
   --ring: #9864de56;
   --letter-glow-rgb: 156 99 240;
-  background-color: #eeeafa;
-  color: #30204c;
+  background-color: #f6f7f9;
+  color: #1c1c27;
 }
 
 [data-palette="pulsar"][data-theme="dark"] .q-loading-screen {
-  --glow: #281748;
+  --glow: #231b3a;
   --dot: #c59fff35;
-  background-color: #100c20;
-  color: #f5efff;
+  background-color: #10101b;
+  color: #ffffff;
 }
 
 .q-brand-inline {

@@ -75,7 +75,7 @@ describe('ThemePalettePicker', () => {
     expect(wrapper.classes()).toContain('palette-picker--cards');
     expect(wrapper.classes()).toContain('palette-picker--dark');
     expect(wrapper.findAll('.palette-preview')).toHaveLength(THEME_PALETTES.length);
-    expect(wrapper.text()).toContain('Lilac glass and electric blue');
+    expect(wrapper.text()).toContain('Lilac accents and electric blue');
     expect(wrapper.text()).toContain('Signature Q Space look');
     expect(wrapper.text()).toContain('Indigo-lilac dusk with calm cards');
 

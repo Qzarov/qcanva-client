@@ -290,24 +290,24 @@ const activeAccentLabel = computed(() => t(ACCENT_KEYS[accent.value]));
 
 .palette-preview--pulsar {
   grid-row: 1 / 3;
-  background: radial-gradient(ellipse at top right, #523188, transparent 75%), #120e24;
+  background: radial-gradient(ellipse at top right, #493172, transparent 75%), #14131f;
 }
 
 .palette-option[data-palette-choice="pulsar"] .palette-card-desc { align-self: start; }
-.palette-preview--pulsar .palette-preview-card { min-width: 0; background: #2c214b; border-color: #7662a6; }
+.palette-preview--pulsar .palette-preview-card { min-width: 0; background: #252436; border-color: #66607d; }
 .palette-preview--pulsar .palette-preview-chips { min-width: 0; }
 .palette-preview--pulsar .palette-preview-chip { max-width: 33%; }
 .palette-preview--pulsar .palette-preview-pill { max-width: 49%; }
-.palette-preview--pulsar .palette-preview-bar { background: #f7efff; }
-.palette-preview--pulsar .palette-preview-chip { background: #bc98ff; }
+.palette-preview--pulsar .palette-preview-bar { background: #ffffff; }
+.palette-preview--pulsar .palette-preview-chip { background: #c4a3ff; }
 .palette-preview--pulsar .palette-preview-pill { background: #89e5ff; }
 
 .palette-picker--light .palette-preview--pulsar {
-  background: linear-gradient(135deg, #e2d3ff, #f7f3ff 56%, #c9ecff);
+  background: linear-gradient(135deg, #ede8fb, #ffffff 56%, #e8f6ff);
 }
-.palette-picker--light .palette-preview--pulsar .palette-preview-card { background: #fff; border-color: #c1ace5; }
-.palette-picker--light .palette-preview--pulsar .palette-preview-bar { background: #271641; }
-.palette-picker--light .palette-preview--pulsar .palette-preview-chip { background: #6931bd; }
+.palette-picker--light .palette-preview--pulsar .palette-preview-card { background: #fff; border-color: #d9dce5; }
+.palette-picker--light .palette-preview--pulsar .palette-preview-bar { background: #1c1c27; }
+.palette-picker--light .palette-preview--pulsar .palette-preview-chip { background: #6936be; }
 .palette-picker--light .palette-preview--pulsar .palette-preview-pill { background: #3388bd; }
 
 .palette-swatch--hearth {

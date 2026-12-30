@@ -62,6 +62,14 @@ describe('ResourceLoader', () => {
 });
 
 describe('planet identity', () => {
+  it('keeps moving while a wishlist or another resource is still loading', () => {
+    const webp = fs.readFileSync(path.resolve(path.dirname(COMPONENT_PATH), '../../public/q-orbit-motion.webp'))
+    // WebP ANIM stores a little-endian loop count after its four-byte background.
+    const anim = webp.indexOf('ANIM')
+    expect(anim).toBeGreaterThan(0)
+    expect(webp.readUInt16LE(anim + 12)).toBe(0)
+  })
+
   it('switches the loader, compact mark and approval animation together', async () => {
     vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', '1')
     try {
@@ -72,7 +80,7 @@ describe('planet identity', () => {
       const approval = mount(success, { props: { title: 'OK', subtitle: 'Ready' } })
       const motion = loader.get('picture.startup-planet')
       expect(motion.get('source').attributes('media')).toBe('(prefers-reduced-motion: no-preference)')
-      expect(motion.get('source').attributes('srcset')).toBe('/q-orbit-motion.webp')
+      expect(motion.get('source').attributes('srcset')).toBe('/q-orbit-motion.webp?v=2')
       expect(motion.get('img').attributes('src')).toBe('/q-orbit.webp')
       expect(loader.find('.startup-vortex').exists()).toBe(false)
       expect(loader.get('[role="status"]').attributes('aria-label')).toBeTruthy()

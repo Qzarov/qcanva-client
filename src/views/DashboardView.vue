@@ -558,7 +558,7 @@
       {{ feedback.message }}
     </div>
 
-    <div v-if="loading" class="dash-loading">{{ t('loading') }}</div>
+    <SectionLoader v-if="loading" class="dash-loading">{{ t('loading') }}</SectionLoader>
 
     <template v-else>
       <DashboardAccessRequests
@@ -1519,6 +1519,7 @@
 </template>
 
 <script lang="ts">
+import SectionLoader from '../components/SectionLoader.vue';
 import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
 import { ChevronDown, ChevronUp, Crown, File as FileIcon, Folder, FolderTree, LayoutGrid, List, MoreHorizontal, Plus, Rows3, SlidersHorizontal, UsersRound } from '@lucide/vue';
 import { defineAsyncComponent, defineComponent, markRaw, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type PropType, type Ref } from 'vue';
@@ -1849,6 +1850,7 @@ const RECENT_RESOURCES_LIMIT = 12;
 export default defineComponent({
   directives: { hint: vHint, fileInfo: vFileInfo },
   components: {
+    SectionLoader,
     DashboardSidebar,
     ExplorerHeadroomBar,
     ExplorerTableView,

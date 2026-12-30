@@ -346,6 +346,20 @@ describe('DashboardSidebar', () => {
     expect(wrapper.get('[data-account-menu-trigger]').text()).toContain('Admin');
   });
 
+  it('removes the backing plate only for the planet without replacing the home button', () => {
+    vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', '1');
+    try {
+      const wrapper = mountSidebar();
+      const button = wrapper.get('button[data-sidebar-brand-home]');
+      expect(button.classes()).toContain('sb-brand-planet');
+      expect(button.get('img.sb-brand-logo').attributes('src')).toBe('/q-planet.png');
+      expect(button.attributes('aria-label')).toBe('Q Space');
+      wrapper.unmount();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('keeps clean sidebar header actions (toggle files, collapse) and brand SVG logo without removed clutter buttons', () => {
     const wrapper = mountSidebar({ activeSection: { kind: 'folder', folderId: 'project' } });
 

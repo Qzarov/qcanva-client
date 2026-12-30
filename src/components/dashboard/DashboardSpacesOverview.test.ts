@@ -99,6 +99,31 @@ const headButtons = (group: { findAll: (selector: string) => Array<{ attributes:
   .map((button) => Object.keys(button.attributes()).find((name) => name.startsWith('data-spaces-')));
 
 describe('DashboardSpacesOverview', () => {
+  it.each(['0', '1'])('only animates slow, empty loads with the planet enabled (%s)', async (flag) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', flag);
+    let finish!: () => void;
+    overviewMock.mockReturnValueOnce(new Promise((resolve) => {
+      finish = () => resolve({ spaces: [], items: [], truncated: false });
+    }));
+    const wrapper = mount(DashboardSpacesOverview);
+    try {
+      await vi.advanceTimersByTimeAsync(399);
+      expect(wrapper.get('.dash-loading').text()).toBeTruthy();
+      expect(wrapper.find('.startup-planet').exists()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wrapper.find('.dash-loading .startup-planet').exists()).toBe(flag === '1');
+      finish();
+      await flushPromises();
+      expect(wrapper.find('.startup-planet').exists()).toBe(false);
+      expect(wrapper.find('[data-spaces-empty]').exists()).toBe(true);
+    } finally {
+      wrapper.unmount();
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('adds «open in a new tab» on a phone and keeps the heart in the shared favourites', async () => {
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     const openMock = vi.fn();

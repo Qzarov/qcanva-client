@@ -84,6 +84,14 @@ describe('DashboardSpace feed', () => {
     tree.spaceChildren.mockResolvedValue([]);
   });
 
+  it.each([true, false])('shows loading on source change only when the folder is filtered out (%s)', async (hideFolder) => {
+    setup([[]]);
+    const wrapper = await mountSpace({ query: hideFolder ? 'unmatched' : '' });
+    vi.mocked(spacesApi.feed).mockReturnValueOnce(new Promise(() => {}));
+    await wrapper.setProps({ sourceFilterId: 'src-q' });
+    expect(wrapper.find('.space-feed-root [role="status"]').exists()).toBe(hideFolder);
+  });
+
   it('leaves the Space with a word when access is taken away, on opening and on an open page', async () => {
     setup();
     const w = await mountSpace();

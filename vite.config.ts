@@ -24,9 +24,9 @@ function multiThemesHtmlFlagPlugin(): Plugin {
         if (!planet) return page
         return page
           .replace('/favicon.png', '/q-planet.png')
-          .replace('href="/qcanva-logo.png"', 'href="/q-orbit-motion.webp" media="(prefers-reduced-motion: no-preference)" fetchpriority="low"')
+          .replace('href="/qcanva-logo.png"', 'href="/q-orbit-motion.webp?v=2" media="(prefers-reduced-motion: no-preference)" fetchpriority="low"')
           .replace(/<!-- triangle:start -->[\s\S]*?<!-- triangle:end -->/, `<picture class="startup-planet" aria-hidden="true">
-            <source media="(prefers-reduced-motion: no-preference)" srcset="/q-orbit-motion.webp" />
+            <source media="(prefers-reduced-motion: no-preference)" srcset="/q-orbit-motion.webp?v=2" />
             <img src="/q-orbit.webp" alt="" />
           </picture>`)
       },
