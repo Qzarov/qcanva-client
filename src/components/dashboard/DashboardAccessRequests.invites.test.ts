@@ -110,6 +110,9 @@ describe('DashboardAccessRequests — Home inline expandable invites & requests'
       action: 'accept',
     });
 
+    // Enter on an action must not also open the resource behind it.
+    await wrapper.get('[data-access-request-approve="req-1"]').trigger('keydown', { key: 'Enter' });
+    expect(pushMock).not.toHaveBeenCalled();
     // Approve access request right on Home
     await wrapper.get('[data-access-request-approve="req-1"]').trigger('click');
     expect(wrapper.emitted('resolve')).toEqual([['req-1', 'approved']]);

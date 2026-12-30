@@ -15,16 +15,26 @@
         </button>
       </div>
 
-      <div v-if="loading" class="drive-properties-loading" data-loading>
+      <div v-if="objectKind" ref="contentEl" class="drive-properties-content ui-modal-scroll">
+        <AccessEntry inline expanded :item="{id:fileId, name:fileName, kind:objectKind, sourceId}" />
+        <div class="drive-properties-meta-row"><span class="drive-properties-meta-label">{{ t('fileType') }}</span>
+          <span class="drive-properties-meta-value">{{ objectDescription }}</span>
+        </div>
+      </div>
+      <div v-else-if="loading" class="drive-properties-loading" data-loading>
         {{ t('loading') }}
       </div>
 
-      <div v-else-if="error" class="drive-properties-error" data-error>
-        <p class="drive-properties-error-title">{{ t('fileMetaFailed') }}</p>
-        <p class="drive-properties-error-msg">{{ error }}</p>
+      <div v-else-if="error" class="drive-properties-content ui-modal-scroll" data-error>
+        <AccessEntry inline expanded :item="{ id: fileId, name: fileName }" />
+        <div class="drive-properties-error">
+          <p class="drive-properties-error-title">{{ t('fileMetaFailed') }}</p>
+          <p class="drive-properties-error-msg">{{ error }}</p>
+        </div>
       </div>
 
       <div v-else-if="meta" ref="contentEl" class="drive-properties-content ui-modal-scroll">
+        <AccessEntry inline expanded :item="{ id: fileId, name: meta?.name || fileName }" />
         <div class="drive-properties-meta-grid">
           <div class="drive-properties-meta-row">
             <span class="drive-properties-meta-label">{{ t('fileSize') }}</span>
@@ -133,6 +143,7 @@
 </template>
 
 <script setup lang="ts">
+import AccessEntry from './AccessEntry.vue';
 import { computed, defineComponent, h, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Cloud, Download, HardDrive, Eraser, House, Laptop, Smartphone, TriangleAlert, X } from '@lucide/vue';
 import { driveApi, formatFileSize, hubHoldsCopy, type DriveDevice, type DriveFileMeta } from '../api/drive';
@@ -147,6 +158,8 @@ import UiModal from './ui/UiModal.vue';
 const props = defineProps<{
   fileId: string;
   fileName?: string;
+  objectKind?: string;
+  sourceId?: string | null;
   /** The file's path from the drive root by folder names (`Photos/2026/a.jpg`), for the phone's node. */
   drivePath?: string;
 }>();
@@ -156,6 +169,21 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const objectDescription = computed(() => {
+  switch (props.objectKind) {
+    case 'yandex-folder':
+    case 'yandex-dir': return t('accessYandexFolder');
+    case 'yandex-file': return t('accessYandexFile');
+    case 'folder': return t('group');
+    case 'space': return 'Space';
+    case 'canvas': return t('canvas');
+    case 'html-document': return t('htmlDocument');
+    case 'board': return t('accessBoard');
+    case 'sheet': return t('accessSheet');
+    case 'wishlist': return t('templateWishlist');
+    default: return t('document');
+  }
+});
 const contentEl = ref<HTMLElement | null>(null);
 const sheetEl = ref<HTMLElement | null>(null);
 
@@ -260,6 +288,7 @@ const PropertiesShell = defineComponent({
           ariaLabelledby: 'drive-properties-title',
           bodyScroll: false,
           showGrabber: false,
+          winterDecor: false,
           class: 'drive-properties-dialog',
           tabindex: '-1',
           onClose: () => emit('close'),
@@ -312,15 +341,17 @@ async function load(id: string) {
 }
 
 watch(
-  () => props.fileId,
-  (newId) => {
-    void load(newId);
+  [() => props.fileId, () => props.objectKind],
+  ([newId, kind]) => {
+    currentReqId++;
+    meta.value = null;
+    if (!kind) void load(newId);
   },
   { immediate: true },
 );
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') {
+  if (e.key === 'Escape' && !document.querySelector('[data-testid=unified-share-panel]')) {
     emit('close');
   }
 }
@@ -666,8 +697,29 @@ function getReplicaStateText(rep: ReplicaPlace): string {
 </style>
 
 <style>
+body:has([data-properties-backdrop], [data-photo-panel]) .ui-modal-backdrop.usp-backdrop {
+  --ui-modal-z-index:var(--z-modal-nested);
+}
+.ui-modal.drive-properties-dialog {
+  font-family:Inter, system-ui, sans-serif;
+}
+.ui-modal.drive-properties-dialog .drive-properties-title {
+  font-size:19px; letter-spacing:-.03em; font-weight:620;
+}
+.ui-modal.drive-properties-dialog .access-entry.inline {
+  margin: -7px 0 16px; padding: 0 0 14px;
+  border-radius:0; border-bottom:1px solid var(--ui-modal-divider);
+}
+.ui-modal.drive-properties-dialog .drive-properties-meta-grid {
+  padding:0 0 16px; font-size:14px; gap:9px; border:0;
+  border-bottom:1px solid var(--ui-modal-divider); border-radius:0; background:transparent;
+}
+.ui-modal.drive-properties-dialog .drive-properties-copies-heading {
+  text-transform:none; font-size:15px; letter-spacing:-.01em; font-weight:600;
+}
+
 .ui-modal-backdrop.drive-properties-backdrop {
-  --ui-modal-z-index: 10000;
+  --ui-modal-z-index: var(--z-modal);
   --ui-modal-padding: 16px;
 }
 

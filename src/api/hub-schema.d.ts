@@ -3817,6 +3817,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/s/{token}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublicSharesController_copy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/s/{token}/download": {
         parameters: {
             query?: never;
@@ -3937,6 +3953,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["PublicSharesController_yandexStream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SharesController_getContext"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5541,6 +5573,107 @@ export interface components {
         };
         ChecklistDto: Record<string, never>;
         ConnectDto: Record<string, never>;
+        ContextInvitation: {
+            canManage: boolean;
+            id: string;
+            invitationId: string;
+            name: string;
+            /** @enum {string} */
+            role: "viewer" | "contributor" | "editor";
+            sourceId: string;
+        };
+        ContextLink: {
+            authRequired: boolean;
+            canManage: boolean;
+            /** Format: date-time */
+            expiresAt?: string;
+            id: string;
+            /** @enum {string} */
+            kind: "public" | "native" | "wishlist_public";
+            passwordRequired: boolean;
+            /** @enum {string} */
+            role: "viewer" | "editor";
+            sourceId: string;
+        };
+        ContextParticipant: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            role: "viewer" | "contributor" | "editor";
+        };
+        ContextPath: {
+            applies: boolean;
+            canManage: boolean;
+            /** @enum {string} */
+            containerRole?: "viewer" | "contributor" | "editor";
+            /** @enum {string} */
+            role: "viewer" | "contributor" | "editor";
+            sourceId: string;
+        };
+        ContextPerson: {
+            id: string;
+            /** @enum {string} */
+            maxEffectiveRole: "viewer" | "contributor" | "editor";
+            name: string;
+            paths: components["schemas"]["ContextPath"][];
+        };
+        ContextRemoval: {
+            fileIds: string[];
+            resources: {
+                id: string;
+                kind: string;
+            }[];
+            yandexPaths: string[];
+        };
+        ContextSource: {
+            canManage: boolean;
+            href?: string;
+            id: string;
+            /** @enum {string} */
+            kind: "direct" | "folder" | "space" | "space_source" | "share_bundle" | "yandex" | "publication";
+            /** @enum {string} */
+            publication?: "public" | "authenticated";
+            title: string;
+        };
+        ContextSpace: {
+            participants: components["schemas"]["ContextParticipant"][];
+            spaceId: string;
+        };
+        ContextUser: {
+            id: string;
+            name: string;
+        };
+        CopiedItemDto: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template";
+            name: string;
+        };
+        CopyShareDto: {
+            /** Format: uuid */
+            fileId: string;
+            /** @description Opaque item ID returned by the shared Space */
+            itemId: string;
+            /** Format: uuid */
+            resourceId: string;
+            /** @enum {string} */
+            resourceType: "canvas" | "text-document" | "html-document" | "interactive-template";
+            /** Format: uuid */
+            sourceId: string;
+            /** @description Relative to a shared Yandex directory */
+            subPath: string;
+            /**
+             * Format: uuid
+             * @description Owned folder UUID, null or root
+             */
+            targetFolderId: string | null;
+        };
+        CopyShareResultDto: {
+            items: components["schemas"]["CopiedItemDto"][];
+            /** @description Import reached a limit or stopped after a partial copy */
+            truncated: boolean;
+        };
         CreateAccessRequestDto: Record<string, never>;
         CreateCanvasDto: Record<string, never>;
         CreateDocumentDto: Record<string, never>;
@@ -5576,6 +5709,10 @@ export interface components {
         CreateTextDocumentDto: Record<string, never>;
         CreateWishlistItemDto: Record<string, never>;
         DeleteShareGrantDto: {
+            /** @description Opaque invitation revision shown to the owner */
+            expectedInvitationId?: string;
+            /** @description Cancel an unanswered invitation only */
+            pendingOnly?: boolean;
             /** Format: uuid */
             targetId: string;
             /** @enum {string} */
@@ -5796,6 +5933,23 @@ export interface components {
         };
         IssueMcpTokenDto: Record<string, never>;
         LoginDto: Record<string, never>;
+        ManagedContextSource: {
+            canManage: boolean;
+            folderTitle?: string;
+            href?: string;
+            id: string;
+            /** @enum {string} */
+            kind: "direct" | "folder" | "space" | "space_source" | "share_bundle" | "yandex" | "publication";
+            path?: string;
+            /** @enum {string} */
+            publication?: "public" | "authenticated";
+            removeItem?: components["schemas"]["ContextRemoval"];
+            spaceSourceId?: string;
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            title: string;
+        };
         MediaLookupDto: {
             paths: string[];
         };
@@ -5926,6 +6080,18 @@ export interface components {
         OutgoingSharesResponseDto: {
             items: components["schemas"]["OutgoingShareItemDto"][];
         };
+        OwnerContext: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            audience: "owner";
+            links: components["schemas"]["ContextLink"][];
+            owner: components["schemas"]["ContextUser"];
+            pending: components["schemas"]["ContextInvitation"][];
+            people: components["schemas"]["ContextPerson"][];
+            sources: components["schemas"]["ManagedContextSource"][];
+        };
         PathDto: Record<string, never>;
         PeopleIndexingStatusDto: {
             pendingClusterFaces: number;
@@ -6021,6 +6187,17 @@ export interface components {
             id: string;
             /** @enum {string} */
             platform: "android" | "ios" | "web";
+        };
+        RecipientContext: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            audience: "recipient";
+            owner: components["schemas"]["ContextUser"];
+            self: components["schemas"]["ContextPerson"];
+            sharedSpaces: components["schemas"]["ContextSpace"][];
+            sources: components["schemas"]["ContextSource"][];
         };
         RegisterDto: Record<string, never>;
         RegisterPushDeviceDto: {
@@ -6132,7 +6309,9 @@ export interface components {
             email?: string | null;
             handle?: string | null;
             id: string;
+            invitationId?: string;
             name?: string | null;
+            pending?: boolean;
             /** @enum {string} */
             role: "viewer" | "contributor" | "editor";
             telegramUsername?: string | null;
@@ -6517,6 +6696,11 @@ export interface components {
         UpsertShareLinkDto: {
             authRequired?: boolean;
             clearPassword?: boolean;
+            /**
+             * Format: uuid
+             * @description Reject a stale edit after revocation or reissue
+             */
+            expectedLinkId?: string;
             /** Format: date-time */
             expiresAt?: string | null;
             label?: string | null;
@@ -15529,6 +15713,31 @@ export interface operations {
             };
         };
     };
+    PublicSharesController_copy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CopyShareDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyShareResultDto"];
+                };
+            };
+        };
+    };
     PublicSharesController_download: {
         parameters: {
             query?: {
@@ -15760,6 +15969,31 @@ export interface operations {
                     "audio/*": string;
                     "image/*": string;
                     "video/*": string;
+                };
+            };
+        };
+    };
+    SharesController_getContext: {
+        parameters: {
+            query: {
+                targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+                targetId?: string;
+                path?: string;
+                subPath?: string;
+                sourceId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerContext"] | components["schemas"]["RecipientContext"];
                 };
             };
         };

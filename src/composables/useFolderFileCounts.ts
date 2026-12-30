@@ -16,17 +16,20 @@ export function useFolderFileCounts() {
   const requested = new Set<string>();
   const queue: string[] = [];
   let running = 0;
+  let generation = 0;
   let driveMissing = false;
 
   function pump() {
     while (!driveMissing && running < CONCURRENCY && queue.length) {
       const id = queue.shift()!;
+      const current = generation;
       running += 1;
       // A failure of any kind, even a thrown one, only leaves this folder without files.
       Promise.resolve()
         .then(() => driveApi.getFolder(id))
-        .then(({ counts: found }) => { counts[id] = (found?.media || 0) + (found?.files || 0); })
+        .then(({ counts: found }) => { if (generation === current) counts[id] = (found?.media || 0) + (found?.files || 0); })
         .catch((error: unknown) => {
+          if (generation !== current) return;
           if ((error as { status?: unknown } | null)?.status === 404) driveMissing = true;
           // Any other failure: this folder just shows no files.
         })
@@ -46,6 +49,7 @@ export function useFolderFileCounts() {
 
   /** Ask again from scratch, e.g. after the dashboard reloads its folders. */
   function forget() {
+    generation++;
     requested.clear();
     queue.length = 0;
     driveMissing = false;

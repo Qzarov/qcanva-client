@@ -73,6 +73,7 @@ vi.mock('../composables/useContacts', async (importOriginal) => {
 import UnifiedSharePanel from './UnifiedSharePanel.vue';
 import type { ShareStateDto } from '../api/shares';
 import { useI18n } from '../composables/useI18n';
+import { currentAppDialog } from '../composables/appDialog';
 
 let wrapper: VueWrapper | null = null;
 
@@ -172,7 +173,7 @@ describe('UnifiedSharePanel', () => {
     expect(sw.attributes('role')).toBe('switch');
     expect(sw.attributes('aria-checked')).toBe('true');
     expect(w.get('[data-testid="usp-link-section"] .usp-section-title').text()).toBe('Публичный доступ');
-    expect(w.get('[data-testid="usp-grants-section"] .usp-section-title').text()).toBe('Доступ для аккаунтов');
+    expect(w.get('[data-testid="usp-grants-section"] .usp-section-title').text()).toBe('Прямой доступ');
 
     // Exactly ONE Q Space copy-link button, inside the centered hub
     expect(w.findAll('[data-testid="usp-copy-link-btn"]')).toHaveLength(1);
@@ -265,7 +266,7 @@ describe('UnifiedSharePanel', () => {
     const sw = w.get('[data-testid="usp-public-switch"]');
     expect(sw.attributes('aria-checked')).toBe('false');
     expect(w.find('[data-testid="usp-public-off-state"]').exists()).toBe(true);
-    expect(w.get('[data-testid="usp-copy-status-pill"]').text()).toContain('Для приглашённых');
+    expect(w.get('[data-testid="usp-copy-status-pill"]').text()).toContain('Адрес объекта');
 
     await w.get('[data-testid="usp-copy-link-btn"]').trigger('click');
     expect(writeTextMock).toHaveBeenCalledWith('https://q.test/docs/doc-42');
@@ -284,7 +285,7 @@ describe('UnifiedSharePanel', () => {
     expect(writeTextMock).toHaveBeenLastCalledWith(expect.stringContaining('/s/tok-pub'));
   });
 
-  it('treats legacy authRequired: true link as ON and clears authRequired on updates without showing checkbox', async () => {
+  it('keeps the sign-in requirement and targets the same link when editing its role', async () => {
     const legacyLink = makeLink({ targetType: 'canvas', targetId: 'cv-legacy', authRequired: true, role: 'viewer' });
     getStateMock.mockResolvedValue({
       targetType: 'canvas',
@@ -301,18 +302,20 @@ describe('UnifiedSharePanel', () => {
         grantRoles: ['viewer', 'editor'],
       },
     } satisfies ShareStateDto);
-    upsertLinkMock.mockResolvedValue({ ...legacyLink, authRequired: false, role: 'editor' });
+    upsertLinkMock.mockResolvedValue({ ...legacyLink, role: 'editor' });
 
     const w = mountPanel({ targetType: 'canvas', targetId: 'cv-legacy', title: 'Legacy' });
     await flushPromises();
 
     expect(w.get('[data-testid="usp-public-switch"]').attributes('aria-checked')).toBe('true');
+    expect(w.get('[data-testid="usp-copy-status-pill"]').text()).toContain('После входа');
     await w.get('[data-testid="usp-link-role-select"]').setValue('editor');
     await flushPromises();
     expect(upsertLinkMock).toHaveBeenCalledWith(expect.objectContaining({
       targetType: 'canvas',
       targetId: 'cv-legacy',
-      authRequired: false,
+      expectedLinkId: legacyLink.id,
+      authRequired: true,
       role: 'editor',
     }));
   });
@@ -481,6 +484,63 @@ describe('UnifiedSharePanel', () => {
       },
     } satisfies ShareStateDto;
 
+    it('restores a cancelled role change and confirms removal of contributions before sending', async () => {
+      const editor = { ...spaceState.grants[0]!, role: 'editor' };
+      getStateMock.mockResolvedValue({ ...spaceState, grants: [editor] });
+      const w = mountPanel({ targetType: 'space', targetId: 'sp-1' });
+      await flushPromises();
+      const select = w.get<HTMLSelectElement>('[data-testid="usp-grant-item-role"]');
+      await select.setValue('viewer');
+      expect(currentAppDialog.value?.message).toContain('Оригиналы сохранятся');
+      currentAppDialog.value?.settle(false);
+      await flushPromises();
+      expect(select.element.value).toBe('editor');
+      expect(updateGrantMock).not.toHaveBeenCalled();
+      await w.get('[data-testid="usp-grant-remove"]').trigger('click');
+      expect(currentAppDialog.value?.message).toContain('у всех');
+      expect(removeGrantMock).not.toHaveBeenCalled();
+      currentAppDialog.value?.settle(true);
+      await flushPromises();
+      expect(removeGrantMock).toHaveBeenCalledWith({ targetType: 'space', targetId: 'sp-1', userId: 'u-2' });
+    });
+
+    it('directs conflicting Space invites to the confirmed member action and lets the owner refresh', async () => {
+      getStateMock.mockResolvedValue(spaceState);
+      addGrantMock.mockRejectedValueOnce({ status: 409, body: { code: 'space_member_role_confirmation_required' } });
+      const w = mountPanel({ targetType: 'space', targetId: 'sp-1' });
+      await flushPromises();
+      await w.get('#usp-grant-email').setValue('anna@example.com');
+      await w.get('.usp-grant-form').trigger('submit');
+      await flushPromises();
+      expect(w.get('[data-testid="usp-action-error"]').text()).toContain('Измените роль в списке участников Space');
+      expect(updateGrantMock).not.toHaveBeenCalled();
+      await w.get('[data-refresh-access]').trigger('click');
+      await flushPromises();
+      expect(getStateMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not send an unguarded cancellation for an old invitation response', async () => {
+      getStateMock.mockResolvedValue({ ...spaceState, grants: [{ ...spaceState.grants[0], pending: true }] });
+      const w = mountPanel({ targetType: 'space', targetId: 'sp-1' });
+      await flushPromises();
+      await w.get('[data-testid="usp-grant-remove"]').trigger('click');
+      await flushPromises();
+      expect(removeGrantMock).not.toHaveBeenCalled();
+      expect(w.get('[data-refresh-access]').text()).toBe('Обновить');
+    });
+
+    it('keeps invitations visible without counting them as active Space members', async () => {
+      getStateMock.mockResolvedValue({ ...spaceState, grants: [{ ...spaceState.grants[0], pending: true, invitationId: 'invite-2' }] });
+      const w = mountPanel({ targetType: 'space', targetId: 'sp-1' });
+      await flushPromises();
+      expect(w.get('[data-grant-pending]').text()).toContain('Ждём ответа');
+      expect(w.find('[data-testid="usp-grants-count"]').exists()).toBe(false);
+      await w.get('[data-testid="usp-grant-remove"]').trigger('click');
+      await flushPromises();
+      expect(removeGrantMock).toHaveBeenCalledWith({ targetType: 'space', targetId: 'sp-1', userId: 'u-2', pendingOnly: true, expectedInvitationId: 'invite-2' });
+      expect(currentAppDialog.value).toBeNull();
+    });
+
     for (const phone of [false, true]) {
       it(`has people and its address, no public access (${phone ? 'phone' : 'desktop'})`, async () => {
         vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
@@ -500,7 +560,7 @@ describe('UnifiedSharePanel', () => {
           expect(w.get('[data-testid="usp-grants-list"]').text()).toContain('Анна');
 
           const address = w.get('[data-testid="usp-space-address"]');
-          expect(address.text()).toContain('Откроется только людям из списка');
+          expect(address.text()).toContain('Адрес сам по себе не даёт доступа');
           await address.get('[data-testid="usp-copy-link-btn"]').trigger('click');
           expect(writeTextMock).toHaveBeenCalledWith(expect.stringContaining('sp-1'));
         } finally {
@@ -562,7 +622,7 @@ describe('UnifiedSharePanel', () => {
     await flushPromises();
     expect(revokeLinkMock).toHaveBeenCalledWith('link-9');
     expect(w.find('[data-testid="usp-grants-list"]').text()).toContain('Мама');
-    expect(w.get('[data-testid="usp-copy-status-pill"]').text()).toContain('Для приглашённых');
+    expect(w.get('[data-testid="usp-copy-status-pill"]').text()).toContain('Адрес объекта');
 
     await w.get('[data-testid="usp-copy-link-btn"]').trigger('click');
     expect(writeTextMock).toHaveBeenCalledWith('https://q.test/dashboard?album=sp-alb-1');
@@ -783,7 +843,7 @@ describe('UnifiedSharePanel', () => {
       // Invited list is collapsed by default on mobile with overlapping mini-avatars
       const disclosure = w.get('[data-testid="usp-grants-disclosure"]');
       expect(disclosure.attributes('aria-expanded')).toBe('false');
-      expect(disclosure.text()).toContain('Доступ есть у 2 человек');
+      expect(disclosure.text()).toContain('Прямой доступ · 2');
       expect(disclosure.findAll('.usp-mini-avatar')).toHaveLength(2);
       expect(w.find('[data-testid="usp-grants-list"]').exists()).toBe(false);
 
@@ -828,7 +888,7 @@ describe('UnifiedSharePanel', () => {
         email: 'dima@example.com',
         role: 'editor',
       }));
-      expect(w.get('[data-testid="usp-grants-disclosure"]').text()).toContain('Доступ есть у 3 человек');
+      expect(w.get('[data-testid="usp-grants-disclosure"]').text()).toContain('Прямой доступ · 3');
       expect(w.get('[data-testid="usp-tab-email-badge"]').text()).toBe('3');
 
       // Keyboard closes -> resets keyboard-open state

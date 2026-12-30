@@ -199,6 +199,23 @@ describe('useNotifications', () => {
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
+  it('refreshes lists without closing the owner editor only on an explicit refresh-only event', async () => {
+    setToken('jwt-1');
+    const changed = vi.fn();
+    const incoming = vi.fn();
+    const stops = [onAccessChanged(changed), onIncomingMutated(incoming)];
+    useNotifications().ensureStarted();
+    await vi.waitFor(() => expect(listMock).toHaveBeenCalledTimes(1));
+    const stream = FakeEventSource.instances[0]!;
+    stream.emit('access.changed', { type: 'access.changed', refreshOnly: true });
+    expect(changed).not.toHaveBeenCalled();
+    expect(incoming).toHaveBeenCalledOnce();
+    stream.emit('access.changed', { type: 'access.changed', refreshOnly: 'true' });
+    expect(changed).toHaveBeenCalledOnce();
+    expect(incoming).toHaveBeenCalledTimes(2);
+    stops.forEach(stop => stop());
+  });
+
   it('acts on notification and emits incoming mutation', async () => {
     setToken('jwt-3');
     const mutated = vi.fn();

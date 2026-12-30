@@ -88,6 +88,7 @@ export interface UseExplorerFacetSearchReturn {
     mime?: string | null;
   }) => boolean;
   prefetchSubtreeFiles: () => Promise<string[]>;
+  invalidateAccess: () => void;
 }
 
 function extractTagNames(tags?: readonly (string | { name: string })[]): string[] {
@@ -344,6 +345,7 @@ export function useExplorerFacetSearch(
   };
 
   let requestSeq = 0;
+  const accessRevision = ref(0);
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   const clearDebounceTimer = () => {
@@ -359,6 +361,7 @@ export function useExplorerFacetSearch(
       () => toValue(options.scopeMode),
       () => toValue(options.activeFolderId),
       () => isScoped.value,
+      accessRevision,
     ],
     ([rawQuery, scope, folderId, scoped]) => {
       clearDebounceTimer();
@@ -413,7 +416,18 @@ export function useExplorerFacetSearch(
     });
   }
 
+  function invalidateAccess() {
+    ++requestSeq;
+    clearDebounceTimer();
+    remoteDriveItems.value = [];
+    remoteLoading.value = false;
+    prefetchedFilesByFolder.value = {};
+    prefetchInFlight.clear();
+    accessRevision.value++;
+  }
+
   const prefetchSubtreeFiles = async (): Promise<string[]> => {
+    const revision = accessRevision.value;
     const rootId = toValue(options.activeFolderId);
     if (!rootId) return [];
 
@@ -449,13 +463,14 @@ export function useExplorerFacetSearch(
         prefetchInFlight.add(folderId);
         try {
           const res = await loadFolderItems(folderId, { slice: 'all', limit: 100 });
+          if (revision !== accessRevision.value) return;
           prefetchedFilesByFolder.value = {
             ...prefetchedFilesByFolder.value,
             [folderId]: res?.items ?? [],
           };
           fetched.push(folderId);
         } finally {
-          prefetchInFlight.delete(folderId);
+          if (revision === accessRevision.value) prefetchInFlight.delete(folderId);
         }
       }),
     );
@@ -476,5 +491,6 @@ export function useExplorerFacetSearch(
     getFolderPath,
     matchesActiveTypes,
     prefetchSubtreeFiles,
+    invalidateAccess,
   };
 }

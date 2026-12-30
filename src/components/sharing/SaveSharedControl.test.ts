@@ -13,8 +13,13 @@ vi.mock('vue-router', () => ({
 }));
 
 const authState = { loggedIn: true };
+const copyMock = vi.fn();
+const foldersMock = vi.fn();
 vi.mock('../../api/client', () => ({
   isAuthenticated: () => authState.loggedIn,
+  isPasswordAccess: () => false,
+  resourceFolders: { list: () => foldersMock() },
+  request: (...args: unknown[]) => copyMock(...args),
 }));
 
 const spacesRef = ref([
@@ -63,6 +68,12 @@ describe('SaveSharedControl', () => {
     mediaState.coarse = false;
     useToast().toasts.value = [];
     sessionStorage.clear();
+    copyMock.mockReset().mockResolvedValue({ items: [{ kind: 'file', name: 'Notes (1).md', id: 'copy' }], truncated: false });
+    foldersMock.mockReset().mockResolvedValue({ own: [
+      { id: 'parent', name: 'Work', role: 'owner' },
+      { id: 'mine', name: 'Notes', role: 'owner', parentId: 'parent' },
+      { id: 'other', name: 'Foreign', role: 'editor' },
+    ] });
     pushMock.mockReset();
     createMountMock.mockReset().mockResolvedValue({ mountId: 'm-1', saved: true, inSharedWithMe: true, albumIds: [] });
     mountTokenMock.mockReset().mockResolvedValue({ mountId: 'm-1', saved: true, inSharedWithMe: true, albumIds: [] });
@@ -204,5 +215,67 @@ describe('SaveSharedControl', () => {
     // Fallback label when album name is not yet loaded: never renders empty quotes «»!
     expect(stWrapper.get('[data-save-shared-trigger]').text()).not.toContain('«»');
     stWrapper.unmount();
+  });
+
+  const copyProps = {
+    target: { kind: 'share-token', token: 'public-link' }, variant: 'share',
+    copyItem: { name: 'Notes.md', select: { fileId: 'file-id' } },
+  } as const;
+  const button = (id: string) => document.querySelector('[data-testid="' + id + '"]') as HTMLButtonElement;
+
+  it('copies once to an owned folder without saving a mount on desktop', async () => {
+    const wrapper = mount(SaveSharedControl, { attachTo: document.body, props: copyProps });
+    await wrapper.get('[data-save-shared-trigger]').trigger('keydown', { key: 'ArrowDown' });
+    await flushPromises();
+    button('copy-shared-open').click();
+    await flushPromises();
+    const select = document.querySelector('[data-testid="copy-shared-folder"]') as HTMLSelectElement;
+    expect(select.textContent).toContain('Work / Notes');
+    expect(select.textContent).not.toContain('Foreign');
+    expect(copyMock).not.toHaveBeenCalled();
+    select.value = 'mine';
+    select.dispatchEvent(new Event('change'));
+    button('copy-shared-confirm').click();
+    button('copy-shared-confirm').click();
+    await flushPromises();
+    expect(copyMock).toHaveBeenCalledTimes(1);
+    expect(copyMock).toHaveBeenCalledWith('/s/public-link/copy', expect.objectContaining({
+      method: 'POST', credentials: 'include', body: JSON.stringify({ fileId: 'file-id', targetFolderId: 'mine' }),
+    }));
+    expect(button('copy-shared-result')).not.toBeNull();
+    expect(document.body.textContent).toContain('Notes (1).md');
+    expect(mountTokenMock).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('keeps mobile save independent from a failed root copy', async () => {
+    mediaState.compact = true;
+    copyMock.mockRejectedValueOnce({ status: 409 });
+    const wrapper = mount(SaveSharedControl, { attachTo: document.body, props: copyProps });
+    await wrapper.get('[data-save-shared-trigger]').trigger('click');
+    await flushPromises();
+    expect(mountTokenMock).toHaveBeenCalledOnce();
+    button('copy-shared-open').click();
+    await flushPromises();
+    button('copy-shared-confirm').click();
+    await flushPromises();
+    expect(copyMock).toHaveBeenCalledWith('/s/public-link/copy', expect.objectContaining({
+      body: JSON.stringify({ fileId: 'file-id', targetFolderId: null }),
+    }));
+    expect(document.body.querySelector('[role="alert"]')).not.toBeNull();
+    expect(button('copy-shared-result')).toBeNull();
+    expect(removeMountMock).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('never loads the folder picker or starts a copy for a guest', async () => {
+    authState.loggedIn = false;
+    const wrapper = mount(SaveSharedControl, { attachTo: document.body, props: copyProps });
+    await wrapper.get('[data-save-shared-trigger]').trigger('click');
+    await flushPromises();
+    expect(button('copy-shared-open')).toBeNull();
+    expect(foldersMock).not.toHaveBeenCalled();
+    expect(copyMock).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 });

@@ -8,13 +8,15 @@
     :label="dialogAriaLabel"
     :body-scroll="false"
     :show-grabber="false"
+    :winter-decor="!showInfo"
     :close-on-escape="false"
-    class="usp-panel"
+    class="usp-panel usp-panel--overview"
     :class="{
       'usp-panel--has-footer': Boolean(state && state.capabilities.canSaveAsAlbum),
       'usp-panel--keyboard-open': isKeyboardOpen,
       'usp-panel--accounts-tab': isMobileLayout && !accountsOnly && activeTab === 1,
       'usp-panel--accounts-only': accountsOnly,
+      'usp-panel--info': showInfo,
     }"
     :style="mobileKeyboardStyle"
     :data-keyboard-open="isKeyboardOpen ? 'true' : undefined"
@@ -25,7 +27,13 @@
   >
     <div class="usp-grabber" data-sheet-handle aria-hidden="true"></div>
 
+    <AccessInfo v-if="showInfo" ref="info" :target="accessTarget" :title="resolvedTitle"
+      @share="openSharing" @close="handleClose" />
+    <template v-else>
         <header class="usp-header">
+          <button v-if="showAccess" class="usp-close-btn" data-info-return type="button" :aria-label="t('accessBack')" @click="returnToInfo">
+            <ArrowLeft :size="20" />
+          </button>
           <div class="usp-header-title">
             <span class="usp-target-icon" aria-hidden="true">
               <component :is="targetIcon" :size="18" />
@@ -66,6 +74,7 @@
           <template v-else-if="state">
             <p v-if="actionError" class="usp-inline-error" role="alert" data-testid="usp-action-error">
               {{ actionError }}
+              <button v-if="needsRefresh" type="button" class="usp-btn-secondary" data-refresh-access @click="loadState">{{ t('refresh') }}</button>
             </p>
 
             <!-- Native Yandex Disk external link bar (clearly separated above Q Space split) -->
@@ -80,7 +89,7 @@
                   :class="state.nativePubUrl ? 'usp-status-pill--active' : 'usp-status-pill--muted'"
                   data-testid="usp-yandex-native-status"
                 >
-                  {{ state.nativePubUrl ? t('shareYandexNativeOpenStatus') : t('shareYandexNativeClosedStatus') }}
+                  {{ state.nativePubUrl ? t('shareYandexNativeOpenStatus') : t('accessNativeOff') }}
                 </span>
               </div>
 
@@ -172,12 +181,12 @@
                 >
                   <span class="usp-tab-label">{{ t('shareTabEmail') }}</span>
                   <span
-                    v-if="state.grants.length"
+                    v-if="activeGrants.length"
                     class="usp-tab-badge"
                     :class="{ 'usp-tab-badge--active': activeTab === 1 }"
                     data-testid="usp-tab-email-badge"
                   >
-                    {{ state.grants.length }}
+                    {{ activeGrants.length }}
                   </span>
                 </button>
               </div>
@@ -252,7 +261,7 @@
                       <div class="usp-private-icon" aria-hidden="true">
                         <Lock :size="18" />
                       </div>
-                      <p class="usp-private-text">{{ t('sharePublicLinkOffHint') }}</p>
+                      <p class="usp-private-text">{{ t('accessLinkOff') }}</p>
                     </div>
 
                     <!-- Link controls when public link is ON -->
@@ -548,10 +557,10 @@
                         <span class="usp-section-icon usp-section-icon--muted" aria-hidden="true">
                           <Users :size="15" />
                         </span>
-                        <span>{{ t('shareEmailAccessTitle') }}</span>
+                        <span>{{ t('accessDirect') }}</span>
                       </div>
-                      <span v-if="state.grants.length" class="usp-count-badge" data-testid="usp-grants-count">
-                        {{ state.grants.length }}
+                      <span v-if="activeGrants.length" class="usp-count-badge" data-testid="usp-grants-count">
+                        {{ activeGrants.length }}
                       </span>
                     </div>
 
@@ -613,7 +622,7 @@
                     </form>
 
                     <p v-if="!state.grants.length" class="usp-empty-note" data-testid="usp-grants-empty">
-                      {{ t('shareEmailEmpty') }}
+                      {{ t('accessDirectEmpty') }}
                     </p>
 
                     <div v-else class="usp-grants-section-body">
@@ -627,7 +636,7 @@
                         data-testid="usp-grants-disclosure"
                         @click="toggleGrantsDisclosure"
                       >
-                        <span class="usp-mini-avatars" aria-hidden="true">
+                        <span v-if="previewGrants.length" class="usp-mini-avatars" aria-hidden="true">
                           <span
                             v-for="grant in previewGrants"
                             :key="grant.userId"
@@ -661,7 +670,8 @@
                               class="usp-grant-name"
                             />
                             <span v-else class="usp-grant-name">{{ grant.name || visibleEmail(grant.email) || grant.userId }}</span>
-                            <span v-if="grantSubtitle(grant)" class="usp-grant-email">{{ grantSubtitle(grant) }}</span>
+                            <span v-if="grant.pending" class="usp-grant-pending" data-grant-pending>{{ t('accessWaiting') }}</span>
+                            <span v-else-if="grantSubtitle(grant)" class="usp-grant-email">{{ grantSubtitle(grant) }}</span>
                           </div>
                           <select
                             v-if="state.capabilities.grantRoles.length > 1"
@@ -670,7 +680,7 @@
                             :value="grant.role"
                             :disabled="busy"
                             data-testid="usp-grant-item-role"
-                            @change="changeGrantRole(grant.userId, ($event.target as HTMLSelectElement).value as ShareGrantRole)"
+                            @change="changeGrantRole(grant, $event)"
                           >
                             <option v-for="r in state.capabilities.grantRoles" :key="r" :value="r">
                               {{ isMobileLayout ? compactRoleLabel(r) : roleLabel(r) }}
@@ -680,10 +690,10 @@
                           <button
                             type="button"
                             class="usp-icon-danger-btn"
-                            :aria-label="t('delete')"
+                            :aria-label="t(grant.pending ? 'accessCancelInvite' : 'accessRemovePerson')"
                             :disabled="busy"
                             data-testid="usp-grant-remove"
-                            @click="removeGrant(grant.userId)"
+                            @click="removeGrant(grant)"
                           >
                             <Trash2 :size="15" aria-hidden="true" />
                           </button>
@@ -698,7 +708,7 @@
               <div v-if="accountsOnly" class="usp-address" data-testid="usp-space-address">
                 <span class="usp-address-text">
                   <b>{{ t('shareSpaceAddress') }}</b>
-                  <span>{{ t('shareSpaceAddressHint') }}</span>
+                  <span>{{ t('accessSpaceAddressHint') }}</span>
                 </span>
                 <button
                   type="button"
@@ -748,13 +758,13 @@
                       :class="publicLinkEnabled ? 'usp-copy-hub-pill--public' : 'usp-copy-hub-pill--private'"
                       data-testid="usp-copy-status-pill"
                     >
-                      <Globe v-if="publicLinkEnabled" :size="12" class="usp-pill-icon" aria-hidden="true" />
+                      <Globe v-if="publicLinkEnabled && !state.link?.authRequired" :size="12" class="usp-pill-icon" aria-hidden="true" />
                       <Lock v-else :size="12" class="usp-pill-icon" aria-hidden="true" />
                       <span>
                         {{
-                          publicLinkEnabled
+                          state.link?.authRequired ? t('accessLinkAuth') : publicLinkEnabled
                             ? (isMobileLayout ? t('shareCopyBadgePublicShort') : t('shareCopyBadgePublic'))
-                            : (isMobileLayout ? t('shareCopyBadgeInvitedShort') : t('shareCopyBadgeInvited'))
+                            : restrictedCopyLabel
                         }}
                       </span>
                     </span>
@@ -812,6 +822,7 @@
             <p v-if="state.link" class="usp-album-note">{{ t('shareSaveAsAlbumClosesLink') }}</p>
           </form>
         </footer>
+    </template>
   </UiModal>
 </template>
 
@@ -819,10 +830,14 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { LAYOUT, useMediaQuery } from '../composables/layoutMedia';
 import { registerBackHandler } from '../composables/useBackHandler';
+import { confirmDialog } from '../composables/appDialog';
 import { useHorizontalSwipeTabs } from '../composables/useHorizontalSwipeTabs';
 import UiModal from './ui/UiModal.vue';
+import AccessInfo from './AccessInfo.vue';
+import { invalidateAccessContext, type AccessTarget } from '../sharing/accessContext';
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   Check,
   ChevronDown,
@@ -867,6 +882,7 @@ import { isNotificationsAndHandlesEnabled } from '../notifications/notifications
 export type UnifiedShareCloseSummary = {
   hasLink: boolean;
   grantCount: number;
+  pendingCount?: number;
   convertedToAlbum: boolean;
   targetId: string;
 };
@@ -879,6 +895,9 @@ const props = withDefaults(defineProps<{
   isDir?: boolean;
   title?: string;
   teleportDisabled?: boolean;
+  showAccess?: boolean;
+  sourceId?: string;
+  subPath?: string;
   autoSyncBadge?: boolean;
   /** Opens on the people instead of the public link. */
   startWith?: 'link' | 'people';
@@ -901,6 +920,22 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 
+const info = ref<InstanceType<typeof AccessInfo>>();
+const accessTarget = computed<AccessTarget>(() => ({
+  targetType: props.targetType, targetId: props.targetId, path: props.path,
+  sourceId: props.sourceId, subPath: props.subPath,
+}));
+const sharing = ref(false);
+const showInfo = computed(() => props.showAccess && !sharing.value);
+function openSharing() {
+  sharing.value = true;
+  void loadState();
+  nextTick(() => modalRef.value?.dialogEl?.querySelector<HTMLButtonElement>('[data-info-return]')?.focus({preventScroll:true}));
+}
+function returnToInfo() {
+  sharing.value = false;
+  nextTick(() => modalRef.value?.dialogEl?.querySelector<HTMLButtonElement>('[data-info-share]')?.focus({preventScroll:true}));
+}
 const modalRef = ref<InstanceType<typeof UiModal> | null>(null);
 const pagerViewportEl = ref<HTMLElement | null>(null);
 const pagerTrackEl = ref<HTMLElement | null>(null);
@@ -991,6 +1026,7 @@ const accountsOnly = computed(() => state.value?.capabilities.canPublicLink === 
 const loading = ref(false);
 const loadError = ref('');
 const actionError = ref('');
+const needsRefresh = ref(false);
 const busy = ref(false);
 
 function blurActiveInsideHiddenPane(nextTab: number) {
@@ -1053,7 +1089,7 @@ const targetIcon = computed(() => {
 });
 
 const resolvedTitle = computed(() => state.value?.title || props.title || t('sharePanelHeading'));
-const dialogAriaLabel = computed(() => `${t('sharePanelHeading')}: ${resolvedTitle.value}`);
+const dialogAriaLabel = computed(() => `${t(showInfo.value ? 'access' : 'sharePanelHeading')}: ${resolvedTitle.value}`);
 const showAutoSyncBadge = computed(() => Boolean(state.value?.autoSyncBadge || props.autoSyncBadge));
 
 const publicLinkEnabled = computed(() => Boolean(state.value?.link));
@@ -1072,8 +1108,13 @@ const directResourceUrl = computed(() => {
 
 const activeCopyUrl = computed(() => (publicLinkEnabled.value && !accountsOnly.value ? primaryShareUrl.value : directResourceUrl.value));
 const compactCopyUrl = computed(() => formatCompactShareUrl(activeCopyUrl.value));
+const restrictedCopyLabel = computed(() => {
+  return (state.value?.targetType ?? props.targetType) === 'yandex_ref'
+    ? t('accessSectionAddress')
+    : t('accessItemAddress');
+});
 const copyButtonAriaLabel = computed(() => {
-  const modeLabel = publicLinkEnabled.value ? t('shareCopyBadgePublic') : t('shareCopyBadgeInvited');
+  const modeLabel = state.value?.link?.authRequired ? t('accessLinkAuth') : publicLinkEnabled.value ? t('shareCopyBadgePublic') : restrictedCopyLabel.value;
   return `${t('shareCopyLinkAction')} (${modeLabel})`;
 });
 
@@ -1149,15 +1190,13 @@ const inviteInputPlaceholder = computed(() => {
   return handlesEnabled.value ? t('shareIdentifierPlaceholder') : t('email');
 });
 
-const previewGrants = computed(() => (state.value?.grants ?? []).slice(0, 3));
-
-const grantsDisclosureLabel = computed(() => {
-  const n = state.value?.grants.length ?? 0;
-  if (locale.value === 'ru') {
-    return n === 1 ? 'Доступ есть у 1 человека' : `Доступ есть у ${n} человек`;
-  }
-  return n === 1 ? '1 person has access' : `${n} people have access`;
-});
+const activeGrants = computed(() => state.value?.grants.filter(grant => !grant.pending) ?? []);
+const pendingCount = computed(() => (state.value?.grants.length ?? 0) - activeGrants.value.length);
+const previewGrants = computed(() => activeGrants.value.slice(0, 3));
+const grantsDisclosureLabel = computed(() => [
+  activeGrants.value.length ? t('accessDirect') + ' · ' + activeGrants.value.length : '',
+  pendingCount.value ? t('accessPendingTotal').replace('{count}', String(pendingCount.value)) : '',
+].filter(Boolean).join(' · '));
 
 function grantInitial(grant: ShareStateDto['grants'][number]): string {
   const source = (grant.name || grant.handle || visibleEmail(grant.email) || grant.userId || '?').replace(/^@/, '').trim();
@@ -1165,6 +1204,7 @@ function grantInitial(grant: ShareStateDto['grants'][number]): string {
 }
 
 function compactRoleLabel(role: ShareGrantRole | ShareLinkRole): string {
+  if (role === 'editor' && props.targetType === 'space') return t('accessContributor');
   if (locale.value === 'ru') {
     if (role === 'editor') return 'Редактор';
     if (role === 'contributor') return 'Участник';
@@ -1200,6 +1240,7 @@ async function revokePublicLink() {
 }
 
 function roleLabel(role: ShareGrantRole | ShareLinkRole): string {
+  if (role === 'editor' && props.targetType === 'space') return t('accessContributor');
   if (role === 'editor') return t('shareRoleEditor');
   if (role === 'contributor') return t('shareRoleContributor');
   return t('shareRoleViewer');
@@ -1224,12 +1265,13 @@ function syncLocalFormFromState(next: ShareStateDto) {
 }
 
 async function loadState() {
-  if (!props.open) return;
+  if (!props.open || showInfo.value) return;
   if (!props.targetId && !props.path) return;
   const seq = ++loadSeq;
   loading.value = true;
   loadError.value = '';
   actionError.value = '';
+  needsRefresh.value = false;
   try {
     let resolvedTargetId = props.targetId || undefined;
     const resolvedPath = props.path || undefined;
@@ -1267,12 +1309,22 @@ function currentTargetPayload() {
 async function runMutation(task: () => Promise<void>): Promise<boolean> {
   busy.value = true;
   actionError.value = '';
+  needsRefresh.value = false;
   try {
     await task();
+    invalidateAccessContext();
     if (state.value) emit('changed', state.value);
     return true;
   } catch (err) {
-    actionError.value = errorMessage(err, t('shareActionFailed'));
+    const conflict = err as { status?: number; body?: { code?: string } };
+    needsRefresh.value = conflict?.status === 409;
+    if (needsRefresh.value && conflict.body?.code === 'space_member_role_confirmation_required') {
+      grantsExpanded.value = true;
+      grantsUserExpanded.value = true;
+      actionError.value = t('accessSpaceUseList');
+    } else {
+      actionError.value = needsRefresh.value ? t('accessInvalid') : errorMessage(err, t('shareActionFailed'));
+    }
     return false;
   } finally {
     busy.value = false;
@@ -1351,12 +1403,16 @@ async function onTogglePublicLink(event: Event) {
   }
 }
 
+function currentLinkPayload() {
+  const link = state.value!.link!;
+  return { ...currentTargetPayload(), expectedLinkId: link.id, authRequired: link.authRequired };
+}
+
 async function onChangeLinkRole(role: ShareLinkRole) {
   if (!state.value?.link || !state.value.capabilities.canEditLink) return;
   await runMutation(async () => {
     const nextLink = await sharesApi.upsertLink({
-      ...currentTargetPayload(),
-      authRequired: false,
+      ...currentLinkPayload(),
       role,
     });
     if (state.value) state.value = { ...state.value, link: nextLink };
@@ -1372,8 +1428,7 @@ async function onChangeExpiry(preset: string) {
   else if (preset === '30d') expiresAt = new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString();
   await runMutation(async () => {
     const nextLink = await sharesApi.upsertLink({
-      ...currentTargetPayload(),
-      authRequired: false,
+      ...currentLinkPayload(),
       expiresAt,
     });
     if (state.value) state.value = { ...state.value, link: nextLink };
@@ -1392,8 +1447,7 @@ async function savePassword() {
   if (!pw || !state.value?.link) return;
   await runMutation(async () => {
     const nextLink = await sharesApi.upsertLink({
-      ...currentTargetPayload(),
-      authRequired: false,
+      ...currentLinkPayload(),
       password: pw,
     });
     if (state.value) state.value = { ...state.value, link: nextLink };
@@ -1407,8 +1461,7 @@ async function clearPassword() {
   if (!state.value?.link) return;
   await runMutation(async () => {
     const nextLink = await sharesApi.upsertLink({
-      ...currentTargetPayload(),
-      authRequired: false,
+      ...currentLinkPayload(),
       clearPassword: true,
     });
     if (state.value) state.value = { ...state.value, link: nextLink };
@@ -1421,8 +1474,7 @@ async function onToggleListedInPublic(checked: boolean) {
   if (!state.value?.link || !state.value.capabilities.canListInPublic) return;
   await runMutation(async () => {
     const nextLink = await sharesApi.upsertLink({
-      ...currentTargetPayload(),
-      authRequired: false,
+      ...currentLinkPayload(),
       listedInPublic: checked,
     });
     if (state.value) state.value = { ...state.value, link: nextLink };
@@ -1434,10 +1486,10 @@ async function saveSlug() {
   busy.value = true;
   slugServerError.value = '';
   actionError.value = '';
+  needsRefresh.value = false;
   try {
     const nextLink = await sharesApi.upsertLink({
-      ...currentTargetPayload(),
-      authRequired: false,
+      ...currentLinkPayload(),
       slug: slugDraft.value.trim() || null,
     });
     if (state.value) {
@@ -1447,6 +1499,10 @@ async function saveSlug() {
     }
   } catch (err) {
     slugServerError.value = errorMessage(err, t('shareActionFailed'));
+    if ((err as { status?: number })?.status === 409) {
+      actionError.value = t('accessInvalid');
+      needsRefresh.value = true;
+    }
   } finally {
     busy.value = false;
   }
@@ -1490,37 +1546,64 @@ async function inviteGrant() {
   }
 }
 
-async function changeGrantRole(userId: string, role: ShareGrantRole) {
-  if (!state.value) return;
+type DirectGrant = ShareStateDto['grants'][number];
+let confirmingGrant = false;
+async function confirmSpaceLoss(grant: DirectGrant, remove: boolean) {
+  const shown = state.value;
+  if (!shown || busy.value || confirmingGrant) return false;
+  if (shown.targetType !== 'space' || grant.pending || (!remove && grant.role === 'viewer')) return true;
+  const version = loadSeq;
+  confirmingGrant = true;
+  try {
+    const scope = t('accessScopeSpace').replace('{name}', resolvedTitle.value);
+    const effect = remove ? t('accessImpactSpace').replace('{name}', resolvedTitle.value)
+      : t('accessImpactRole').replace('{scope}', scope).replace('{role}', roleLabel('viewer'));
+    const accepted = await confirmDialog({
+      title: t(remove ? 'accessRevokeQuestion' : 'accessChangeQuestion'),
+      message: effect.replace('{person}', formatDisplayName(grant, grant.userId)) + ' ' + t('accessSpaceLoss'),
+      confirmLabel: t(remove ? 'accessRevoke' : 'accessApply'),
+      danger: true,
+    });
+    return accepted && version === loadSeq && props.open && state.value === shown;
+  } finally {
+    confirmingGrant = false;
+  }
+}
+
+async function changeGrantRole(grant: DirectGrant, event: Event) {
+  const input = event.target as HTMLSelectElement;
+  const role = input.value as ShareGrantRole;
+  // Keep the confirmed value until the hub accepts the change, including on cancel or error.
+  input.value = grant.role;
+  const shown = state.value;
+  if (!shown || role === grant.role || !shown.capabilities.grantRoles.includes(role)) return;
+  if (role === 'viewer' && !await confirmSpaceLoss(grant, false)) return;
+  if (state.value !== shown || busy.value) return;
   await runMutation(async () => {
     const updated = await sharesApi.updateGrant({
-      targetType: state.value!.targetType,
-      targetId: state.value!.targetId,
-      userId,
-      role,
+      targetType: shown.targetType, targetId: shown.targetId, userId: grant.userId, role,
     });
-    if (state.value) {
-      state.value = {
-        ...state.value,
-        grants: state.value.grants.map((g) => (g.userId === userId ? updated : g)),
-      };
+    if (state.value === shown) {
+      state.value = { ...shown, grants: shown.grants.map(g => g.userId === grant.userId ? updated : g) };
     }
   });
 }
 
-async function removeGrant(userId: string) {
-  if (!state.value) return;
+async function removeGrant(grant: DirectGrant) {
+  const shown = state.value;
+  if (!shown || !await confirmSpaceLoss(grant, true) || state.value !== shown) return;
+  if (grant.pending && !grant.invitationId) {
+    needsRefresh.value = true;
+    actionError.value = t('accessInvalid');
+    return;
+  }
   await runMutation(async () => {
     await sharesApi.removeGrant({
-      targetType: state.value!.targetType,
-      targetId: state.value!.targetId,
-      userId,
+      targetType: shown.targetType, targetId: shown.targetId, userId: grant.userId,
+      ...(grant.pending ? { pendingOnly: true, expectedInvitationId: grant.invitationId } : {}),
     });
-    if (state.value) {
-      state.value = {
-        ...state.value,
-        grants: state.value.grants.filter((g) => g.userId !== userId),
-      };
+    if (state.value === shown) {
+      state.value = { ...shown, grants: shown.grants.filter(g => g.userId !== grant.userId) };
     }
   });
 }
@@ -1559,13 +1642,15 @@ async function confirmSaveAsAlbum() {
 function handleClose() {
   emit('close', {
     hasLink: Boolean(state.value?.link || state.value?.nativePubUrl),
-    grantCount: state.value?.grants.length ?? 0,
+    grantCount: activeGrants.value.length,
+    ...(pendingCount.value ? { pendingCount: pendingCount.value } : {}),
     convertedToAlbum: convertedToAlbum.value,
     targetId: state.value?.targetId || props.targetId,
   });
 }
 
 function handleEscape() {
+  if (confirmingGrant) return;
   if (confirmReissue.value) {
     confirmReissue.value = false;
     return;
@@ -1574,6 +1659,8 @@ function handleEscape() {
     albumSaveOpen.value = false;
     return;
   }
+  if (info.value?.back()) return;
+  if (sharing.value) return returnToInfo();
   handleClose();
 }
 
@@ -1588,8 +1675,11 @@ const onWindowKeydown = (event: KeyboardEvent) => {
 let unregisterBack: (() => void) | null = null;
 
 watch(
-  () => [props.open, props.targetType, props.targetId, props.path] as const,
+  () => [props.open, props.targetType, props.targetId, props.path, props.sourceId, props.subPath, props.showAccess] as const,
   ([isOpen]) => {
+    loadSeq++;
+    state.value = null;
+    sharing.value = false;
     if (isOpen) {
       convertedToAlbum.value = false;
       albumSaveOpen.value = false;
@@ -1624,6 +1714,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  loadSeq++;
   window.removeEventListener('keydown', onWindowKeydown);
   detachVisualViewportListeners();
   unregisterBack?.();
@@ -3607,6 +3698,65 @@ onBeforeUnmount(() => {
   }
 }
 
+.usp-grant-pending {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* Keep one vertical scroll surface for the overview and the original swipe pager.
+   Only the selected tab contributes height. Both remain mounted during a swipe. */
+.usp-panel--overview .usp-body {
+  flex: 1 1 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.usp-panel--overview .usp-body > * {
+  flex-shrink: 0;
+}
+
+@media (max-width: 759px) {
+  /* The sticky address belongs to the full scrolling body, even when the
+     overview and tabs fill the viewport before the first pane starts. */
+  .usp-panel--overview .usp-split {
+    display: contents;
+  }
+
+  .usp-panel--overview .usp-pager-viewport {
+    flex: none;
+  }
+
+  .usp-panel--overview .usp-pager-track {
+    align-items: flex-start;
+  }
+
+  .usp-panel--overview .usp-pane {
+    overflow: visible;
+  }
+
+  .usp-panel--overview .usp-pane[aria-hidden='true'] {
+    height: 0;
+    min-height: 0;
+  }
+
+  .usp-panel--overview .usp-copy-axis,
+  .usp-panel--overview .usp-address {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-sticky-chrome);
+    background-color: var(--ui-modal-surface);
+  }
+
+  .usp-panel--overview .usp-tab,
+  .usp-panel--overview .usp-close-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .usp-skeleton,
   .usp-private-state,
@@ -3660,6 +3810,18 @@ onBeforeUnmount(() => {
 
 .ui-modal-backdrop.usp-backdrop .ui-modal.usp-panel--accounts-only {
   width: min(560px, calc(100vw - 32px));
+}
+
+.ui-modal-backdrop.usp-backdrop .ui-modal.usp-panel--info {
+  width: min(482px, calc(100vw - 32px));
+  border-radius: 22px;
+}
+.usp-panel [data-info-return] { flex: 0 0 44px; }
+.usp-panel [data-info-return] + .usp-header-title { flex: 1; }
+.ui-modal-backdrop.usp-backdrop .ui-modal.usp-panel--overview {
+  --ease-out: var(--usp-ease-out);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --sheet-in: 420ms var(--ease-drawer);
 }
 
 .ui-modal.usp-panel :is(button, input, select, a):focus-visible {

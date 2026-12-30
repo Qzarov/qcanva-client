@@ -5,9 +5,12 @@ import type { DriveTreeNode } from '../components/DriveFolderTree.vue';
 export function useDriveSidebarTree() {
   const treeFolders = ref<DriveTreeNode[]>([]);
 
+  let revision = 0;
   async function initSidebarTree() {
+    const current = ++revision;
     try {
       const res = await driveApi.getFolderItems('root', { slice: 'all' });
+      if (current !== revision) return;
       const rootFolders = res.items.filter((item) => item.kind === 'folder');
       treeFolders.value = rootFolders.map((folder) => ({
         id: folder.id,

@@ -751,4 +751,17 @@ describe('SharedView markdown preview (B-072)', () => {
     expect(imgs[1]!.attributes('src')).toBeUndefined();
     expect(imgs[2]!.attributes('src')).toBe('https://cdn.example/ext.png');
   });
+
+  it('does not restore an old shared folder after switching links', async () => {
+    let finish!: (value: unknown) => void;
+    getPublicMock.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ locked: null, token: 'new', targetType: 'folder', targetId: 'new-folder', items: [] });
+    const w = mountSharedView();
+    mockRoute.params.token = 'new';
+    await settle();
+    finish({ locked: null, token: 'old', targetType: 'folder', targetId: 'old-folder', items: [{ name: 'old.md' }] });
+    await settle();
+    expect(w.get('[data-token]').attributes('data-token')).toBe('new');
+    expect(w.find('[data-testid="shared-file-row"]').exists()).toBe(false);
+  });
 });

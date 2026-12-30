@@ -267,6 +267,8 @@
       :can-move="true"
       :can-rename="ctxMenu.items.length === 1"
       :can-download="ctxCanDownload"
+      :can-properties="ctxMenu.items.length === 1"
+      @properties="accessProperties = $event"
       :can-delete="true"
       @close="ctxMenu.open = false"
       @open="onCtxOpen"
@@ -282,6 +284,8 @@
       @download="onCtxDownload"
       @delete="onCtxDelete"
     />
+    <DriveFileProperties v-if="accessProperties?.id" :file-id="accessProperties.id"
+      :file-name="accessProperties.name" :object-kind="accessProperties.kind" @close="accessProperties = null" />
   </div>
 </template>
 
@@ -337,6 +341,8 @@ import { joinFacts, shortDate, objectsCount } from '../../dashboard/tile-meta';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
 import DashboardViewToggle from './DashboardViewToggle.vue';
 import ExplorerTableView, { type ExplorerTableRow } from './ExplorerTableView.vue';
+// Register the sheet in the same tick as menu dismissal so mobile Back stays on this overlay.
+import DriveFileProperties from '../DriveFileProperties.vue';
 import ExplorerContextMenu, {
   type ExplorerContextMenuCreateOption,
   type ExplorerContextMenuItem,
@@ -402,6 +408,7 @@ const { isCoarse } = useTouchDevice();
 const connected = computed(() => Boolean(status.value?.enabled && status.value.connected));
 
 const items = ref<YandexItem[]>([]);
+const accessProperties = ref<ExplorerContextMenuItem | null>(null);
 const total = ref(0);
 const loaded = ref(false);
 const loadingMore = ref(false);
