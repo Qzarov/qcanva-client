@@ -67,6 +67,24 @@ describe('WishlistReserveModal', () => {
 });
 
 describe('WishlistItemModal', () => {
+  it.each(['create', 'edit'] as const)('shows the addressed envelope only in winter and preserves the %s form', async mode => {
+    const { winterEnabled } = useWinterTheme();
+    const initial = winterEnabled.value;
+    winterEnabled.value = true;
+    try {
+      const modal = mount(WishlistItemModal, { props: { mode, item: { title: 'Книга' } } });
+      expect(modal.find('.has-winter-decor .wl-addressed-envelope').exists()).toBe(true);
+      if (mode === 'edit') expect(modal.find('[data-testid="item-save-more"]').exists()).toBe(false);
+      await modal.get('[data-testid="item-title"]').setValue('Мой подарок');
+      winterEnabled.value = false;
+      await flushPromises();
+      expect(modal.find('.wl-addressed-envelope').exists()).toBe(false);
+      expect((modal.get('[data-testid="item-title"]').element as HTMLTextAreaElement).value).toBe('Мой подарок');
+    } finally {
+      winterEnabled.value = initial;
+    }
+  });
+
   it('toggles Одын / Несколько, omits hot-toggle, respects defaultPriority, and emits a payload without price', async () => {
     const wrapper = mount(WishlistItemModal, { props: { mode: 'create', defaultPriority: 'high' } });
     const [one, many] = wrapper.findAll('[data-testid="qty-option"]');
@@ -154,6 +172,7 @@ describe('WishlistItemModal', () => {
       attachTo: document.body,
     });
     expect(wrapper.get('[data-testid="item-image"]').attributes('src')).toBe('/api/canvas/files/images/u.png?t=tok');
+    expect(wrapper.get('button.wl-replace-photo').attributes('aria-label')).toBe('Заменить фото');
   });
 
   it('shows an upload error inline', async () => {

@@ -5,7 +5,7 @@
       v-bind="backdropAttrs"
       class="ui-modal-backdrop"
       :class="[backdropClass, { 'is-sheet-active': isMobileSheet, 'is-sheet-entering': sheetEnterActive }]"
-      :style="sheetDrag.backdropStyle.value"
+      :style="[sheetDrag.backdropStyle.value, keyboardBackdropStyle]"
       @click.self="onBackdropClick"
     >
       <WinterSnowfall v-if="showWinterDecor && ambientReady" class="ui-modal-ambient-snow" />
@@ -20,7 +20,8 @@
           'ui-modal--no-body-scroll': !bodyScroll,
         }"
         :data-sheet-dragged="sheetDrag.hasDragged.value ? '' : undefined"
-        :style="sheetDrag.sheetStyle.value"
+        :data-keyboard="keyboard ? '' : undefined"
+        :style="[sheetDrag.sheetStyle.value, keyboardSheetStyle]"
         :role="role"
         aria-modal="true"
         :aria-label="label || undefined"
@@ -49,7 +50,7 @@
     v-bind="backdropAttrs"
     class="ui-modal-backdrop"
     :class="[backdropClass, { 'is-sheet-active': isMobileSheet, 'is-sheet-entering': sheetEnterActive }]"
-    :style="sheetDrag.backdropStyle.value"
+    :style="[sheetDrag.backdropStyle.value, keyboardBackdropStyle]"
     @click.self="onBackdropClick"
   >
     <WinterSnowfall v-if="showWinterDecor && ambientReady" class="ui-modal-ambient-snow" />
@@ -64,7 +65,8 @@
         'ui-modal--no-body-scroll': !bodyScroll,
       }"
       :data-sheet-dragged="sheetDrag.hasDragged.value ? '' : undefined"
-      :style="sheetDrag.sheetStyle.value"
+      :data-keyboard="keyboard ? '' : undefined"
+      :style="[sheetDrag.sheetStyle.value, keyboardSheetStyle]"
       :role="role"
       aria-modal="true"
       :aria-label="label || undefined"
@@ -89,9 +91,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { useBackHandler } from '../../composables/useBackHandler';
+import { useKeyboardInset } from '../../composables/useKeyboardInset';
 import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
 import { markUiTransition } from '../../composables/useUiTransitionLock';
 import { useWinterTheme } from '../../composables/useWinterTheme';
@@ -114,6 +117,8 @@ const props = withDefaults(defineProps<{
   teleportDisabled?: boolean;
   bodyScroll?: boolean;
   showGrabber?: boolean;
+  /** Phone sheet: stay above the on-screen keyboard instead of under it. For dialogs that do not handle it themselves. */
+  keyboardAware?: boolean;
 }>(), {
   label: undefined,
   ariaLabelledby: undefined,
@@ -128,6 +133,7 @@ const props = withDefaults(defineProps<{
   teleportDisabled: false,
   bodyScroll: true,
   showGrabber: true,
+  keyboardAware: false,
 });
 
 const emit = defineEmits<{ close: [] }>();
@@ -200,6 +206,22 @@ onBeforeUnmount(() => {
 const isCompactViewport = useMediaQuery(LAYOUT.canvasCompact);
 const isMobileSheet = computed(() => isCompactViewport.value);
 const dragEnabled = computed(() => props.dismissible && isCompactViewport.value);
+
+const SHEET_TOP_GAP_PX = 8;
+const keyboard = useKeyboardInset(() => props.keyboardAware && isMobileSheet.value);
+const keyboardBackdropStyle = computed(() => (keyboard.value
+  ? { paddingTop: `${keyboard.value.offsetTop}px`, paddingBottom: `${keyboard.value.inset}px` }
+  : undefined));
+const keyboardSheetStyle = computed(() => (keyboard.value
+  ? { maxHeight: `${keyboard.value.height - SHEET_TOP_GAP_PX}px` }
+  : undefined));
+// The sheet has just become shorter: the field being typed in must not end up below its edge.
+watch(keyboard, async (now) => {
+  if (!now) return;
+  await nextTick();
+  const field = document.activeElement;
+  if (field instanceof HTMLElement && bodyEl.value?.contains(field)) field.scrollIntoView?.({ block: 'nearest' });
+});
 
 function emitClose(): void {
   markUiTransition(300);

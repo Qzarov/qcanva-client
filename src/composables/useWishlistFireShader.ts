@@ -1,3 +1,5 @@
+import { drawIdle } from './wishlistFlame';
+import { lightWithStars, cancelLaunch } from './wishlistIgnition';
 import { onScopeDispose, type InjectionKey } from 'vue';
 import { isPointerAllowedForElement, type PointerLikeEvent } from '../ui/topLayerGuard';
 import { setSnowdriftThermalState, triggerWinterFlamePopBurst } from './useWinterSnowdrift';
@@ -49,6 +51,7 @@ interface CardFireController {
   prof: CardFireProfile;
   flameWasActive: boolean;
   reducedCornerDrawn: boolean;
+  nearby: boolean;
 }
 
 interface FireRenderParams {
@@ -549,7 +552,12 @@ function createFireShaderEngine(): FireShaderEngineInstance {
 
       gl.viewport(0, 0, pw, ph);
       gl.enable(gl.SCISSOR_TEST);
-      gl.scissor(0, 0, pw, ph);
+      const crop = !params.waveActive && !params.pop;
+      const dx = crop ? Math.floor((params.padX - 13) * dpr) : 0;
+      const dy = crop ? Math.floor((params.padBot + params.h - 51) * dpr) : 0;
+      const dw = crop ? Math.ceil(65 * dpr) : pw;
+      const dh = crop ? Math.ceil(67 * dpr) : ph;
+      gl.scissor(dx, dy, dw, dh);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
 
@@ -574,6 +582,11 @@ function createFireShaderEngine(): FireShaderEngineInstance {
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
 
+      if (crop) {
+        ctx2d.drawImage(glCanvas, dx, glCanvas.height - dy - dh, dw, dh,
+          dx / dpr, (ph - dy - dh) / dpr, dw / dpr, dh / dpr);
+        return;
+      }
       ctx2d.drawImage(
         glCanvas,
         0,
@@ -755,7 +768,7 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
 
   function drawCardFlames(ctrl: CardFireController, nowSec: number, dt: number): void {
     const { flameCanvas, prof } = ctrl;
-    if (!flameCanvas) return;
+    if (!flameCanvas || drawIdle(flameCanvas, prof, nowSec, isLightTheme())) return;
     const rect = ctrl.el.getBoundingClientRect();
     const isNarrow = typeof window !== 'undefined' && window.innerWidth <= 640;
     const padX = isNarrow ? 16 : 30;
@@ -866,7 +879,7 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
     if (disposed) return false;
     if (typeof document !== 'undefined' && document.hidden) return false;
     for (const ctrl of controllers.values()) {
-      if (!ctrl.el.isConnected) continue;
+      if (!ctrl.el.isConnected || !ctrl.nearby) continue;
       const { prof } = ctrl;
       if (prof.waveActive || prof.popActive) return true;
       if (prof.embers.length > 0 || prof.cornerSparks.length > 0) return true;
@@ -906,6 +919,7 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
       const { el, prof } = ctrl;
       if (!el.isConnected) return;
 
+      if (!ctrl.nearby || el.dataset.gathering) return;
       if (typeof prof.frozenPhase === 'number') {
         prof.waveActive = prof.frozenPhase < 1;
         prof.wavePhase = prof.frozenPhase;
@@ -1144,7 +1158,7 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
     controllers.forEach((ctrl) => {
       const { el, prof } = ctrl;
       if (!el.isConnected) return;
-      if (!prof.targetHot && !prof.popActive) return;
+      if (el.dataset.gathering || (!prof.targetHot && !prof.popActive)) return;
       if (!isPointerAllowedForElement(el, guardEvent)) return;
       anyAllowed = true;
       const rect = el.getBoundingClientRect();
@@ -1274,6 +1288,7 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
     flameCanvas: HTMLCanvasElement | null,
     isHot: boolean,
     index: number,
+    nearby = true,
   ): void {
     if (disposed) return;
     let prof = profiles.get(itemId);
@@ -1290,6 +1305,7 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
       prof,
       flameWasActive: false,
       reducedCornerDrawn: false,
+      nearby,
     };
     controllers.set(itemId, ctrl);
     applyProfileCssVars(el, prof);
@@ -1297,10 +1313,23 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
     ensureLoopRunning();
   }
 
+  // Scrolling a long list must not allocate full-size fallback canvases off screen.
+  function setCardNearby(itemId: string, nearby: boolean): void {
+    const ctrl = controllers.get(itemId);
+    if (!ctrl || ctrl.nearby === nearby) return;
+    ctrl.nearby = nearby;
+    ctrl.reducedCornerDrawn = false;
+    if (nearby) ensureLoopRunning();
+    else if (ctrl.flameCanvas && !ctrl.flameCanvas.dataset.wick) {
+      ctrl.flameCanvas.width = ctrl.flameCanvas.height = 1;
+    }
+  }
+
   function unregisterCard(itemId: string, el?: HTMLElement): void {
     const existing = controllers.get(itemId);
     if (!existing) return;
     if (el && existing.el !== el) return;
+    cancelLaunch(existing.el);
     controllers.delete(itemId);
   }
 
@@ -1312,7 +1341,8 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
       return;
     }
     const { el, prof } = ctrl;
-    const animate = opts?.animate ?? true;
+    const animate = (opts?.animate ?? true) && !el.dataset.gathering;
+    cancelLaunch(el);
     const reduced = prefersReducedMotion();
     prof.targetHot = nextHot;
 
@@ -1320,7 +1350,11 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
       prof.popActive = false;
       prof.popPhase = 0;
       el.classList.remove('is-popping');
-      if (animate && !reduced) {
+      if (el.dataset.finish) {
+        lightWithStars(el, prof, ctrl.flameCanvas, animate && !reduced);
+        ctrl.reducedCornerDrawn = false;
+        applyProfileCssVars(el, prof);
+      } else if (animate && !reduced) {
         prof.waveActive = true;
         prof.wavePhase = 0;
         prof.waveStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -1415,15 +1449,31 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     }
+    controllers.forEach(({ el }) => cancelLaunch(el));
     controllers.clear();
     profiles.clear();
   }
 
   onScopeDispose(dispose);
 
+  /** Every lit bauble flares up and rocks once, a little apart from its neighbour. */
+  function flareAll(energy = 0.9): void {
+    const still = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let woke = false;
+    controllers.forEach(({ el, prof, nearby }) => {
+      if (!nearby || !el.isConnected || el.dataset.gathering || !prof.targetHot || prof.popActive) return;
+      prof.flareEnergy = Math.max(prof.flareEnergy || 0, energy);
+      if (!still) prof.pendVel = Math.max(-2.4, Math.min(2.4, (prof.pendVel || 0) + energy * (0.7 + 0.5 * Math.sin((prof.seed || 1) * 7.3))));
+      woke = true;
+    });
+    if (woke) ensureLoopRunning();
+  }
+
   return {
     registerCard,
+    setCardNearby,
     unregisterCard,
+    flareAll,
     setCardHot,
     syncCardHot,
     setFrozenWavePhase,
