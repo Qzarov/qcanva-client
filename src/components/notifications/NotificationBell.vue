@@ -105,6 +105,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import * as VueRouter from 'vue-router';
 import { Bell } from '@lucide/vue';
+import { hubRefusalMessage } from '../../api/hub-errors';
 import type { NotificationActAction, NotificationItem } from '../../api/notifications';
 import { COARSE_POINTER, useMediaQuery } from '../../composables/layoutMedia';
 import { offerContact } from '../../composables/contactOffer';
@@ -269,8 +270,8 @@ async function runAct(item: NotificationItem, action: NotificationActAction) {
       void loadSpaces();
     }
     if (action === 'accept') void offerContact(item.actor);
-  } catch {
-    toast.show(t('notificationsActionFailed'), 'error', 3000);
+  } catch (err) {
+    toast.show(hubRefusalMessage(err) ?? t('notificationsActionFailed'), 'error', 3000);
   } finally {
     const cleaned = new Set(busyIds.value);
     cleaned.delete(item.id);

@@ -15,6 +15,10 @@ import DrivePhotos from './DrivePhotos.vue';
 import { usePhotosView } from './usePhotosView';
 
 const searchMock = vi.hoisted(() => vi.fn());
+const listPeopleMock = vi.hoisted(() => vi.fn(async () => ({
+  people: [] as Array<Record<string, unknown>>,
+  indexing: { totalPhotos: 0, scannedPhotos: 0, pendingPhotos: 0, pendingClusterFaces: 0 },
+})));
 const albumsMock = vi.hoisted(() => vi.fn());
 const spacesListMock = vi.hoisted(() => vi.fn());
 const spacesGetMock = vi.hoisted(() => vi.fn());
@@ -70,6 +74,7 @@ vi.mock('../../api/photos', async (importOriginal) => {
       summary: vi.fn().mockResolvedValue({ groups: [] }),
       items: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
       search: searchMock,
+      listPeople: listPeopleMock,
       albums: albumsMock,
       edit: editMock,
       getPreference: vi.fn().mockResolvedValue(null),
@@ -561,15 +566,17 @@ describe('DrivePhotos', () => {
     expect(pop?.textContent ?? '').not.toContain('Оля');
   });
 
-  it('shows People grid only when activeSection is "people"', async () => {
+  it('shows People grid only when activeSection is "people", and hides ExplorerInlineSearch on the People tab', async () => {
     const w = mountIt({ activeSection: 'library' });
     await flushPromises();
     expect(w.find('[data-testid="gallery-people-grid"]').exists()).toBe(false);
+    expect(w.find('.s2-wrap').exists()).toBe(true);
 
     await w.setProps({ activeSection: 'people' });
     await flushPromises();
     expect(w.find('[data-testid="gallery-people-grid"]').exists()).toBe(true);
     expect(w.find('[data-testid="gallery-people-empty"]').exists()).toBe(true);
+    expect(w.find('.s2-wrap').exists()).toBe(false);
   });
 
   it('single click emits focus-photo and updates open panel; ПКМ -> Свойства and I shortcut open/close panel; double click opens viewer', async () => {
@@ -852,6 +859,20 @@ describe('DrivePhotos', () => {
     await flushPromises();
     expect(w.find('[data-photo-panel]').exists()).toBe(false);
     expect(w.find('[data-testid="gallery-trash-view"]').exists()).toBe(true);
+  });
+
+  it('a hub refusal on «add to Space» from the menu is shown in words', async () => {
+    const { useToast } = await import('../../composables/useToast');
+    useToast().toasts.value = [];
+    spacesAddItemsMock.mockRejectedValueOnce(Object.assign(new Error('отказ словами'), { body: { code: 'hub_rule_active' } }));
+    const w = mountIt();
+    await flushPromises();
+    await w.get('[data-file-id="f0"]').trigger('contextmenu');
+    await w.get('[data-ctx-album]').trigger('mouseenter');
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>('[data-gallery-ctx-album-flyout] [data-gallery-ctx-album="alb1"]')!.click();
+    await flushPromises();
+    expect(useToast().toasts.value.map((toast) => [toast.message, toast.type])).toEqual([['отказ словами', 'error']]);
   });
 
   it('refreshes people count on units-loaded, closes filter popover on Escape, and refreshes albums on ctxAddToAlbum', async () => {
@@ -2871,5 +2892,79 @@ describe('DrivePhotos', () => {
     await typeQuery(w, 'море');
     expect(w.find('[data-photos-search-error]').exists()).toBe(true);
     expect(w.find('[data-photos-search-empty]').exists()).toBe(false);
+  });
+
+  it('T-039: preserves externalPersonId on library -> people transition and dismisses desktop person context menu via Escape and outside pointerdown', async () => {
+    vi.stubEnv('VITE_QSPACE_FACES_ENABLED', '1');
+    try {
+      const people = [
+        { id: 'p-anya', name: 'Аня', count: 6, ownCount: 6, sharedCount: 0, pinned: true, hidden: false, thumbUrl: '/api/photos/faces/f-a/crop' },
+      ];
+      listPeopleMock.mockResolvedValue({
+        people,
+        indexing: { totalPhotos: 6, scannedPhotos: 6, pendingPhotos: 0, pendingClusterFaces: 0 },
+      });
+      const w = mountIt({ activeSection: 'library', people });
+      await flushPromises();
+
+      // Transition simultaneously from library -> people with externalPersonId set (mirrors PhotoPanel "Show all photos")
+      await w.setProps({ activeSection: 'people', externalPersonId: 'p-anya' });
+      await flushPromises();
+      expect(w.find('[data-testid="person-hero"]').exists()).toBe(true);
+
+      // Open desktop person context menu via ⋯ button, verify Escape closes it
+      await w.get('[data-testid="hero-more"]').trigger('click');
+      await flushPromises();
+      expect(w.find('[data-testid="person-context-menu"]').exists()).toBe(true);
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await flushPromises();
+      expect(w.find('[data-testid="person-context-menu"]').exists()).toBe(false);
+
+      // Re-open and verify outside pointerdown closes it
+      await w.get('[data-testid="hero-more"]').trigger('click');
+      await flushPromises();
+      expect(w.find('[data-testid="person-context-menu"]').exists()).toBe(true);
+
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      await flushPromises();
+      expect(w.find('[data-testid="person-context-menu"]').exists()).toBe(false);
+    } finally {
+      listPeopleMock.mockResolvedValue({
+        people: [],
+        indexing: { totalPhotos: 0, scannedPhotos: 0, pendingPhotos: 0, pendingClusterFaces: 0 },
+      });
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('T-039: resets selectedPeople when switching Spaces (externalAlbumId) outside people section', async () => {
+    vi.stubEnv('VITE_QSPACE_FACES_ENABLED', '1');
+    try {
+      const people = [
+        { id: 'p-anya', name: 'Аня', count: 6, ownCount: 6, sharedCount: 0, pinned: true, hidden: false, thumbUrl: '/api/photos/faces/f-a/crop' },
+      ];
+      listPeopleMock.mockResolvedValue({
+        people,
+        indexing: { totalPhotos: 6, scannedPhotos: 6, pendingPhotos: 0, pendingClusterFaces: 0 },
+      });
+      const w = mountIt({ activeSection: 'library', externalAlbumId: 'alb-1', people });
+      await flushPromises();
+
+      const pill = w.get('[data-pfs-person="p-anya"]');
+      await pill.trigger('click');
+      await flushPromises();
+      expect(w.get('[data-pfs-person="p-anya"]').attributes('aria-pressed')).toBe('true');
+
+      await w.setProps({ externalAlbumId: 'alb-2' });
+      await flushPromises();
+      expect(w.get('[data-pfs-person="p-anya"]').attributes('aria-pressed')).toBe('false');
+    } finally {
+      listPeopleMock.mockResolvedValue({
+        people: [],
+        indexing: { totalPhotos: 0, scannedPhotos: 0, pendingPhotos: 0, pendingClusterFaces: 0 },
+      });
+      vi.unstubAllEnvs();
+    }
   });
 });

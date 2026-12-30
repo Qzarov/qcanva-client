@@ -1090,6 +1090,23 @@ export interface paths {
         patch: operations["DriveController_updateDeviceSelf"];
         trace?: never;
     };
+    "/api/drive/devices/self/hub-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All rule rows of the caller's owner. Device auth only. */
+        get: operations["FolderHubRuleController_hubRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drive/devices/self/logout": {
         parameters: {
             query?: never;
@@ -1142,6 +1159,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/drive/devices/self/upload-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Blobs the hub dropped that the device must upload again; at most 100, paged by hash. Device auth only. */
+        get: operations["FolderHubRuleController_uploadRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drive/devices/{id}": {
         parameters: {
             query?: never;
@@ -1159,6 +1193,23 @@ export interface paths {
         patch: operations["DriveController_updateDevice"];
         trace?: never;
     };
+    "/api/drive/devices/{id}/logout-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Files that would lose copies if this device signed out. Flag `rules`; read only. */
+        get: operations["DeviceRevokeController_logoutImpact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drive/devices/{id}/policy": {
         parameters: {
             query?: never;
@@ -1170,6 +1221,23 @@ export interface paths {
         get: operations["DriveController_getDevicePolicy"];
         /** Owner replaces folder policy for one of their devices. User JWT auth. */
         put: operations["DriveController_putDevicePolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/devices/{nodeId}/free-up/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What switching a folder to on_demand would free on this device. Flag `rules`; read only. */
+        get: operations["DeviceRevokeController_freeUpPreview"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1383,6 +1451,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/drive/folders/{folderId}/hub-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Own and effective rule of a folder. User JWT auth. */
+        get: operations["FolderHubRuleController_get"];
+        /** Set the own rule; `device_only` is refused on shared folders (409 folder_shared). */
+        put: operations["FolderHubRuleController_put"];
+        post?: never;
+        /** Remove the own rule: the folder inherits again. */
+        delete: operations["FolderHubRuleController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/folders/{folderId}/hub-rule/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a rule would mean for the folder's files now; changes nothing. */
+        get: operations["FolderHubRuleController_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drive/folders/{id}": {
         parameters: {
             query?: never;
@@ -1510,6 +1614,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/drive/moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["StorageMoveController_list"];
+        put?: never;
+        post: operations["StorageMoveController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/moves/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["StorageMoveController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/moves/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["StorageMoveController_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drive/nodes": {
         parameters: {
             query?: never;
@@ -1607,6 +1759,44 @@ export interface paths {
         put?: never;
         /** Atomic eviction of replicas. Device auth only. */
         post: operations["DriveController_evictReplicas"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/replicas/proof/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answers to challenges. Per call: at most 50 answers (more: 400) and at most 3 MiB of slice
+         *     data (base64); answers past the byte budget get `unknown` and stay open, resend them next call.
+         *     Device auth only.
+         */
+        post: operations["ReplicaProofController_answers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/replicas/proof/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Challenges to answer: open tasks first, then candidates. Device auth only. */
+        get: operations["ReplicaProofController_requests"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3242,6 +3432,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/photos/faces/{faceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["FacesController_updateFace"];
+        trace?: never;
+    };
+    "/api/photos/faces/{faceId}/crop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["FacesController_crop"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/photos/feed/items": {
         parameters: {
             query?: never;
@@ -3288,6 +3510,102 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["PhotoDetailsController_patch"];
+        trace?: never;
+    };
+    "/api/photos/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PeopleController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/photos/people/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PeopleController_getOne"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["PeopleController_update"];
+        trace?: never;
+    };
+    "/api/photos/people/{id}/faces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PeopleController_faces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/photos/people/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PeopleController_merge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/photos/people/{id}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PeopleController_split"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/photos/people/{id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PeopleController_thumbnail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/photos/search": {
@@ -5303,6 +5621,12 @@ export interface components {
             /** @enum {string} */
             kind: "canvas" | "text-document" | "html-document" | "board" | "sheet" | "wishlist";
         };
+        FaceBoxDto: {
+            x1: number;
+            x2: number;
+            y1: number;
+            y2: number;
+        };
         FolderNameDto: Record<string, never>;
         FromToDto: Record<string, never>;
         GenerateDto: Record<string, never>;
@@ -5479,6 +5803,13 @@ export interface components {
             email: string;
             identifier: string;
         };
+        MergePeopleBodyDto: {
+            sourceIds: string[];
+        };
+        MergePeopleResponseDto: {
+            mergedCount: number;
+            person: components["schemas"]["PersonSummaryDto"];
+        };
         MountAlbumsResponseDto: {
             albumIds: string[];
             inSharedWithMe: boolean;
@@ -5596,6 +5927,94 @@ export interface components {
             items: components["schemas"]["OutgoingShareItemDto"][];
         };
         PathDto: Record<string, never>;
+        PeopleIndexingStatusDto: {
+            pendingClusterFaces: number;
+            pendingPhotos: number;
+            scannedPhotos: number;
+            totalPhotos: number;
+        };
+        PeopleListResponseDto: {
+            hiddenCount: number;
+            indexing: components["schemas"]["PeopleIndexingStatusDto"];
+            people: components["schemas"]["PersonSummaryDto"][];
+            unnamedCount: number;
+        };
+        PersonDetailsDto: {
+            /** @example 1998-05-12 */
+            birthDate: string | null;
+            count: number;
+            /** Format: uuid */
+            coverFaceId: string | null;
+            hidden: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            latestTakenAt?: string | null;
+            matchedFileIds?: string[];
+            mergeSuggestions?: components["schemas"]["PersonMergeSuggestionDto"][];
+            name: string;
+            ownCount: number;
+            pinned: boolean;
+            sharedCount: number;
+            thumbUrl: string | null;
+        };
+        PersonFaceItemDto: {
+            /** Format: uuid */
+            faceId: string;
+            /** Format: uuid */
+            fileId: string;
+            hash: string;
+            score: number;
+            /** Format: date-time */
+            takenAt: string | null;
+            thumbUrl: string;
+        };
+        PersonFacesResponseDto: {
+            faces: components["schemas"]["PersonFaceItemDto"][];
+            nextCursor: string | null;
+        };
+        PersonMergeSuggestionDto: {
+            count: number;
+            distance: number;
+            name: string;
+            /** Format: uuid */
+            personId: string;
+            thumbUrl: string | null;
+        };
+        PersonSummaryDto: {
+            /** @example 1998-05-12 */
+            birthDate: string | null;
+            count: number;
+            /** Format: uuid */
+            coverFaceId: string | null;
+            hidden: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            latestTakenAt?: string | null;
+            matchedFileIds?: string[];
+            name: string;
+            ownCount: number;
+            pinned: boolean;
+            sharedCount: number;
+            thumbUrl: string | null;
+        };
+        PhotoFaceDto: {
+            box: components["schemas"]["FaceBoxDto"];
+            cropUrl: string;
+            /** Format: uuid */
+            faceId: string;
+            imageHeight: number;
+            imageWidth: number;
+            personHidden: boolean;
+            /** Format: uuid */
+            personId: string | null;
+            personName: string | null;
+            personPhotoCount: number;
+            score: number;
+            /** @enum {string} */
+            source: "ml" | "manual" | "immich_import";
+        };
         PushDeviceResponseDto: {
             deviceLabel?: string | null;
             /** Format: uuid */
@@ -5683,6 +6102,15 @@ export interface components {
         RevokeInteractiveTemplateDto: Record<string, never>;
         RevokeTextDocumentDto: Record<string, never>;
         RoleDto: Record<string, never>;
+        SearchPhotosBodyDto: {
+            /** Format: uuid */
+            albumId?: string | null;
+            cursor?: string | null;
+            limit?: number;
+            personIds?: string[];
+            query: string;
+            shared?: boolean;
+        };
         SetHistoryAccessDto: Record<string, never>;
         SetPluginDto: Record<string, never>;
         SetRoleDto: Record<string, never>;
@@ -5881,6 +6309,16 @@ export interface components {
             /** @description True when more than 500 items matched and the list was cut */
             truncated: boolean;
         };
+        SplitPersonBodyDto: {
+            faceIds: string[];
+            newPersonName?: string;
+            /** Format: uuid */
+            targetPersonId?: string | null;
+        };
+        SplitPersonResponseDto: {
+            movedCount: number;
+            targetPerson: components["schemas"]["PersonSummaryDto"] | null;
+        };
         TelegramCodeDto: {
             code: string;
             codeVerifier: string;
@@ -5991,6 +6429,12 @@ export interface components {
         };
         UpdateCanvasDto: Record<string, never>;
         UpdateDocumentDto: Record<string, never>;
+        UpdateFaceBodyDto: {
+            dismissed: boolean;
+            newPersonName: string;
+            /** Format: uuid */
+            personId: string | null;
+        };
         UpdateHistoryAccessDto: Record<string, never>;
         UpdateMcpTokenDto: {
             actions: string[];
@@ -6010,6 +6454,15 @@ export interface components {
             inSharedWithMe: boolean;
             /** @description Albums to remove the mount from */
             remove: string[];
+        };
+        UpdatePersonBodyDto: {
+            /** @example 1998-05-12 */
+            birthDate: string | null;
+            /** Format: uuid */
+            coverFaceId: string;
+            hidden: boolean;
+            name: string;
+            pinned: boolean;
         };
         UpdatePlanDto: Record<string, never>;
         UpdateRulerSettingsDto: Record<string, never>;
@@ -8190,6 +8643,8 @@ export interface operations {
                     "application/json": {
                         nodes: {
                             capabilities: {
+                                hubProof: boolean;
+                                hubRules: boolean;
                                 mediaPrep: boolean;
                                 mlCompute: boolean;
                                 storage: boolean;
@@ -8232,6 +8687,8 @@ export interface operations {
             content: {
                 "application/json": {
                     capabilities?: {
+                        hubProof: boolean;
+                        hubRules: boolean;
                         mediaPrep: boolean;
                         mlCompute: boolean;
                         storage: boolean;
@@ -8352,6 +8809,8 @@ export interface operations {
             content: {
                 "application/json": {
                     capabilities: {
+                        hubProof: boolean;
+                        hubRules: boolean;
                         mediaPrep: boolean;
                         mlCompute: boolean;
                         storage: boolean;
@@ -8370,6 +8829,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         capabilities: {
+                            hubProof: boolean;
+                            hubRules: boolean;
                             mediaPrep: boolean;
                             mlCompute: boolean;
                             storage: boolean;
@@ -8380,6 +8841,52 @@ export interface operations {
                         kind: string;
                         name: string;
                         relayUrl: string | null;
+                    };
+                };
+            };
+        };
+    };
+    FolderHubRuleController_hubRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description The owner's connected folders: what lies in them goes to the provider, never to Q Hub */
+                        cloudFolders: {
+                            folderId: string;
+                            provider: string;
+                            writable: boolean;
+                        }[];
+                        etag: string;
+                        /** @description The connected folder the device's root folder is, or lies in */
+                        rootCloudFolder: {
+                            folderId: string;
+                            provider: string;
+                            writable: boolean;
+                        } | null;
+                        /** @description Effective rule of the device's root folder, inherited from ancestors */
+                        rootRule: {
+                            allowSingleCopy: boolean;
+                            fromFolderId: string;
+                            /** @enum {string} */
+                            mode: "keep" | "device_only";
+                        } | null;
+                        rules: {
+                            allowSingleCopy: boolean;
+                            folderId: string;
+                            /** @enum {string} */
+                            mode: "keep" | "device_only";
+                        }[];
                     };
                 };
             };
@@ -8507,17 +9014,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    blockedBytes?: number;
+                    blockedFiles?: number;
                     capabilities?: {
+                        hubProof: boolean;
+                        hubRules: boolean;
                         mediaPrep: boolean;
                         mlCompute: boolean;
                         storage: boolean;
                         transcode: boolean;
                     };
+                    download?: {
+                        activeFiles: number;
+                        fromHub: number;
+                        fromPeers: number;
+                        /** Format: uuid */
+                        sourceNodeId?: string | null;
+                    };
                     lastError?: string | null;
+                    /** Format: date-time */
+                    lastProgressAt?: string | null;
+                    /** Format: date-time */
                     lastSyncAt?: string | null;
                     pendingBytes: number;
                     pendingFiles: number;
-                    state: string;
+                    rejected?: {
+                        limitBytes: number | null;
+                        name: string;
+                        path: string;
+                        /** @enum {string} */
+                        reason: "too_large" | "quota" | "refused";
+                        sizeBytes: number;
+                    }[];
+                    rejectedBytes?: number;
+                    rejectedFiles?: number;
+                    speedBps?: number;
+                    /** @enum {string} */
+                    state: "synced" | "syncing" | "waiting" | "paused" | "error";
                     version: string;
                 };
             };
@@ -8531,6 +9064,33 @@ export interface operations {
                     "application/json": {
                         at: string;
                         ok: boolean;
+                    };
+                };
+            };
+        };
+    };
+    FolderHubRuleController_uploadRequests: {
+        parameters: {
+            query?: {
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        requests: {
+                            fileId: string;
+                            hash: string;
+                            sizeBytes: number;
+                        }[];
                     };
                 };
             };
@@ -8583,6 +9143,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         capabilities: {
+                            hubProof: boolean;
+                            hubRules: boolean;
                             mediaPrep: boolean;
                             mlCompute: boolean;
                             storage: boolean;
@@ -8601,6 +9163,58 @@ export interface operations {
                         rootFiles: string | null;
                         syncStatus: Record<string, never> | null;
                         syncStatusAt: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DeviceRevokeController_logoutImpact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        belowRequired: {
+                            bytes: number;
+                            files: number;
+                            sample: {
+                                copiesAfter: number;
+                                fileId: string;
+                                name: string;
+                                path: string;
+                                required: number;
+                                sizeBytes: number;
+                                /** @description The file is in the trash */
+                                trashed: boolean;
+                            }[];
+                        };
+                        nodeId: string;
+                        toZero: {
+                            bytes: number;
+                            files: number;
+                            sample: {
+                                copiesAfter: number;
+                                fileId: string;
+                                name: string;
+                                path: string;
+                                required: number;
+                                sizeBytes: number;
+                                /** @description The file is in the trash */
+                                trashed: boolean;
+                            }[];
+                        };
+                        truncated: boolean;
                     };
                 };
             };
@@ -8696,6 +9310,78 @@ export interface operations {
                             readOnly: boolean;
                             targetId: string;
                         }[];
+                    };
+                };
+            };
+        };
+    };
+    DeviceRevokeController_freeUpPreview: {
+        parameters: {
+            query: {
+                folderId: string;
+            };
+            header?: never;
+            path: {
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        belowRequiredAfterFiles: number;
+                        bytes: number;
+                        cloudBytes: number;
+                        cloudFiles: number;
+                        excludedSubfolders: number;
+                        files: number;
+                        freeableBytes: number;
+                        freeableFiles: number;
+                        lastCopyBytes: number;
+                        lastCopyFiles: number;
+                        receivers: {
+                            freeBytes: number | null;
+                            kind: string;
+                            name: string;
+                            nodeId: string;
+                            online: boolean;
+                        }[];
+                        requiredCopies: number;
+                    };
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "free_up_preview_busy";
+                        error: string;
+                        message: string;
+                        /** @enum {number} */
+                        statusCode: 429;
+                    };
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        code: "free_up_preview_timeout";
+                        error: string;
+                        message: string;
+                        /** @enum {number} */
+                        statusCode: 503;
                     };
                 };
             };
@@ -9120,6 +9806,8 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @description The cloud already holds these bytes: nothing is to be sent */
+                        alreadyStored: boolean;
                         directUrl: string | null;
                         expiresAt: string | null;
                         externalPath: string;
@@ -9131,6 +9819,13 @@ export interface operations {
                         provider: string;
                     };
                 };
+            };
+            /** @description external_hash_outdated, external_changed, external_state_unknown: no address is given */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -9159,6 +9854,162 @@ export interface operations {
                         id: string;
                         name: string;
                         parentId: string | null;
+                    };
+                };
+            };
+        };
+    };
+    FolderHubRuleController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                folderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        effective: {
+                            allowSingleCopy: boolean;
+                            fromFolderId: string;
+                            /** @enum {string} */
+                            mode: "keep" | "device_only";
+                        } | null;
+                        folderId: string;
+                        own: {
+                            allowSingleCopy: boolean;
+                            /** @enum {string} */
+                            mode: "keep" | "device_only";
+                        } | null;
+                        requiredCopies: number;
+                    };
+                };
+            };
+        };
+    };
+    FolderHubRuleController_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                folderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    allowSingleCopy: boolean;
+                    /** @enum {string} */
+                    mode: "keep" | "device_only";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        effective: {
+                            allowSingleCopy: boolean;
+                            fromFolderId: string;
+                            /** @enum {string} */
+                            mode: "keep" | "device_only";
+                        } | null;
+                        folderId: string;
+                        own: {
+                            allowSingleCopy: boolean;
+                            /** @enum {string} */
+                            mode: "keep" | "device_only";
+                        } | null;
+                        requiredCopies: number;
+                    };
+                };
+            };
+        };
+    };
+    FolderHubRuleController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                folderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        effective: {
+                            allowSingleCopy: boolean;
+                            fromFolderId: string;
+                            /** @enum {string} */
+                            mode: "keep" | "device_only";
+                        } | null;
+                        folderId: string;
+                        own: {
+                            allowSingleCopy: boolean;
+                            /** @enum {string} */
+                            mode: "keep" | "device_only";
+                        } | null;
+                        requiredCopies: number;
+                    };
+                };
+            };
+        };
+    };
+    FolderHubRuleController_preview: {
+        parameters: {
+            query?: {
+                mode?: string;
+                allowSingleCopy?: string;
+            };
+            header?: never;
+            path: {
+                folderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cloudBytes: number;
+                        /** @description Confirmed at the provider; with mode=device_only not in ready or waiting */
+                        cloudFiles: number;
+                        cloudOnHubBytes: number;
+                        /** @description Of cloudFiles, those with bytes on Q Hub now; the hub drops them once devices prove copies */
+                        cloudOnHubFiles: number;
+                        devicesCounted: number;
+                        exemptFiles: number;
+                        /** @description The folder is, or lies in, a connected folder */
+                        externalProvider: string | null;
+                        onHubBytes: number;
+                        onHubFiles: number;
+                        readyBytes: number;
+                        readyFiles: number;
+                        requiredCopies: number;
+                        totalFiles: number;
+                        waitingBytes: number;
+                        waitingFiles: number;
                     };
                 };
             };
@@ -9501,6 +10352,286 @@ export interface operations {
             };
         };
     };
+    StorageMoveController_list: {
+        parameters: {
+            query?: {
+                active?: string;
+                recent?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string|null} */
+                        blockedBy: "target_offline" | "source_offline" | "waiting_copies" | "quota" | "source_last_copy" | "source_not_freeing" | null;
+                        error: {
+                            code: string;
+                        } | null;
+                        exemptFiles: number;
+                        finishedAt: string | null;
+                        folderId: string;
+                        from: {
+                            /** @enum {string} */
+                            kind: "device" | "hub";
+                            nodeId?: string;
+                        };
+                        /** @description A move to Q Hub: what a stop does (active) or did (cancelled) to the folder's hub rule */
+                        hubRuleOnStop: {
+                            /** @enum {string} */
+                            mode: "keep" | "device_only";
+                            /** @enum {string|null} */
+                            reason: "release_started" | "folder_shared" | "content_shared" | null;
+                            /**
+                             * @description device_only: the folder itself goes back, or only something below it; null for keep
+                             * @enum {string|null}
+                             */
+                            scope: "folder" | "subfolders" | null;
+                        } | null;
+                        id: string;
+                        leftOnSourceBytes: number;
+                        leftOnSourceFiles: number;
+                        lostFiles: number;
+                        progress: {
+                            bytes: number;
+                            files: number;
+                            verifiedBytes: number;
+                            verifiedFiles: number;
+                        };
+                        releaseStarted: boolean;
+                        /** @enum {string} */
+                        state: "copying" | "verified" | "releasing" | "done" | "failed" | "cancelled";
+                        stuckFiles: number;
+                        to: {
+                            /** @enum {string} */
+                            kind: "device" | "hub";
+                            nodeId?: string;
+                        };
+                    }[];
+                };
+            };
+        };
+    };
+    StorageMoveController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    allowSingleCopy?: boolean;
+                    folderId: string;
+                    from: {
+                        /** @enum {string} */
+                        kind: "device" | "hub";
+                        nodeId?: string;
+                    };
+                    to: {
+                        /** @enum {string} */
+                        kind: "device" | "hub";
+                        nodeId?: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string|null} */
+                        blockedBy: "target_offline" | "source_offline" | "waiting_copies" | "quota" | "source_last_copy" | "source_not_freeing" | null;
+                        error: {
+                            code: string;
+                        } | null;
+                        exemptFiles: number;
+                        finishedAt: string | null;
+                        folderId: string;
+                        from: {
+                            /** @enum {string} */
+                            kind: "device" | "hub";
+                            nodeId?: string;
+                        };
+                        /** @description A move to Q Hub: what a stop does (active) or did (cancelled) to the folder's hub rule */
+                        hubRuleOnStop: {
+                            /** @enum {string} */
+                            mode: "keep" | "device_only";
+                            /** @enum {string|null} */
+                            reason: "release_started" | "folder_shared" | "content_shared" | null;
+                            /**
+                             * @description device_only: the folder itself goes back, or only something below it; null for keep
+                             * @enum {string|null}
+                             */
+                            scope: "folder" | "subfolders" | null;
+                        } | null;
+                        id: string;
+                        leftOnSourceBytes: number;
+                        leftOnSourceFiles: number;
+                        lostFiles: number;
+                        progress: {
+                            bytes: number;
+                            files: number;
+                            verifiedBytes: number;
+                            verifiedFiles: number;
+                        };
+                        releaseStarted: boolean;
+                        /** @enum {string} */
+                        state: "copying" | "verified" | "releasing" | "done" | "failed" | "cancelled";
+                        stuckFiles: number;
+                        to: {
+                            /** @enum {string} */
+                            kind: "device" | "hub";
+                            nodeId?: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    StorageMoveController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string|null} */
+                        blockedBy: "target_offline" | "source_offline" | "waiting_copies" | "quota" | "source_last_copy" | "source_not_freeing" | null;
+                        error: {
+                            code: string;
+                        } | null;
+                        exemptFiles: number;
+                        finishedAt: string | null;
+                        folderId: string;
+                        from: {
+                            /** @enum {string} */
+                            kind: "device" | "hub";
+                            nodeId?: string;
+                        };
+                        /** @description A move to Q Hub: what a stop does (active) or did (cancelled) to the folder's hub rule */
+                        hubRuleOnStop: {
+                            /** @enum {string} */
+                            mode: "keep" | "device_only";
+                            /** @enum {string|null} */
+                            reason: "release_started" | "folder_shared" | "content_shared" | null;
+                            /**
+                             * @description device_only: the folder itself goes back, or only something below it; null for keep
+                             * @enum {string|null}
+                             */
+                            scope: "folder" | "subfolders" | null;
+                        } | null;
+                        id: string;
+                        leftOnSourceBytes: number;
+                        leftOnSourceFiles: number;
+                        lostFiles: number;
+                        progress: {
+                            bytes: number;
+                            files: number;
+                            verifiedBytes: number;
+                            verifiedFiles: number;
+                        };
+                        releaseStarted: boolean;
+                        /** @enum {string} */
+                        state: "copying" | "verified" | "releasing" | "done" | "failed" | "cancelled";
+                        stuckFiles: number;
+                        to: {
+                            /** @enum {string} */
+                            kind: "device" | "hub";
+                            nodeId?: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    StorageMoveController_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string|null} */
+                        blockedBy: "target_offline" | "source_offline" | "waiting_copies" | "quota" | "source_last_copy" | "source_not_freeing" | null;
+                        error: {
+                            code: string;
+                        } | null;
+                        exemptFiles: number;
+                        finishedAt: string | null;
+                        folderId: string;
+                        from: {
+                            /** @enum {string} */
+                            kind: "device" | "hub";
+                            nodeId?: string;
+                        };
+                        /** @description A move to Q Hub: what a stop does (active) or did (cancelled) to the folder's hub rule */
+                        hubRuleOnStop: {
+                            /** @enum {string} */
+                            mode: "keep" | "device_only";
+                            /** @enum {string|null} */
+                            reason: "release_started" | "folder_shared" | "content_shared" | null;
+                            /**
+                             * @description device_only: the folder itself goes back, or only something below it; null for keep
+                             * @enum {string|null}
+                             */
+                            scope: "folder" | "subfolders" | null;
+                        } | null;
+                        id: string;
+                        leftOnSourceBytes: number;
+                        leftOnSourceFiles: number;
+                        lostFiles: number;
+                        progress: {
+                            bytes: number;
+                            files: number;
+                            verifiedBytes: number;
+                            verifiedFiles: number;
+                        };
+                        releaseStarted: boolean;
+                        /** @enum {string} */
+                        state: "copying" | "verified" | "releasing" | "done" | "failed" | "cancelled";
+                        stuckFiles: number;
+                        to: {
+                            /** @enum {string} */
+                            kind: "device" | "hub";
+                            nodeId?: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
     DevicesController_list: {
         parameters: {
             query?: never;
@@ -9518,6 +10649,8 @@ export interface operations {
                     "application/json": {
                         nodes: {
                             capabilities: {
+                                hubProof: boolean;
+                                hubRules: boolean;
                                 mediaPrep: boolean;
                                 mlCompute: boolean;
                                 storage: boolean;
@@ -9541,7 +10674,40 @@ export interface operations {
                             name: string;
                             relayUrl: string | null;
                             rootFiles: string | null;
-                            syncStatus: Record<string, never> | null;
+                            syncStatus: {
+                                blockedBytes?: number;
+                                blockedFiles?: number;
+                                download?: {
+                                    activeFiles: number;
+                                    fromHub: number;
+                                    fromPeers: number;
+                                    /** Format: uuid */
+                                    sourceNodeId?: string | null;
+                                };
+                                lastError?: string | null;
+                                /** Format: date-time */
+                                lastProgressAt?: string | null;
+                                /** Format: date-time */
+                                lastSyncAt?: string | null;
+                                /** Format: date-time */
+                                loggedOutAt?: string;
+                                pendingBytes?: number;
+                                pendingFiles?: number;
+                                rejected?: {
+                                    limitBytes: number | null;
+                                    name: string;
+                                    path: string;
+                                    /** @enum {string} */
+                                    reason: "too_large" | "quota" | "refused";
+                                    sizeBytes: number;
+                                }[];
+                                rejectedBytes?: number;
+                                rejectedFiles?: number;
+                                speedBps?: number;
+                                /** @enum {string} */
+                                state: "synced" | "syncing" | "waiting" | "paused" | "error" | "logged_out";
+                                version?: string;
+                            } | null;
                             syncStatusAt: string | null;
                         }[];
                     };
@@ -9560,6 +10726,8 @@ export interface operations {
             content: {
                 "application/json": {
                     capabilities?: {
+                        hubProof: boolean;
+                        hubRules: boolean;
                         mediaPrep: boolean;
                         mlCompute: boolean;
                         storage: boolean;
@@ -9582,6 +10750,8 @@ export interface operations {
                         deviceToken: string;
                         node: {
                             capabilities: {
+                                hubProof: boolean;
+                                hubRules: boolean;
                                 mediaPrep: boolean;
                                 mlCompute: boolean;
                                 storage: boolean;
@@ -9598,7 +10768,40 @@ export interface operations {
                             name: string;
                             relayUrl: string | null;
                             rootFiles: string | null;
-                            syncStatus: Record<string, never> | null;
+                            syncStatus: {
+                                blockedBytes?: number;
+                                blockedFiles?: number;
+                                download?: {
+                                    activeFiles: number;
+                                    fromHub: number;
+                                    fromPeers: number;
+                                    /** Format: uuid */
+                                    sourceNodeId?: string | null;
+                                };
+                                lastError?: string | null;
+                                /** Format: date-time */
+                                lastProgressAt?: string | null;
+                                /** Format: date-time */
+                                lastSyncAt?: string | null;
+                                /** Format: date-time */
+                                loggedOutAt?: string;
+                                pendingBytes?: number;
+                                pendingFiles?: number;
+                                rejected?: {
+                                    limitBytes: number | null;
+                                    name: string;
+                                    path: string;
+                                    /** @enum {string} */
+                                    reason: "too_large" | "quota" | "refused";
+                                    sizeBytes: number;
+                                }[];
+                                rejectedBytes?: number;
+                                rejectedFiles?: number;
+                                speedBps?: number;
+                                /** @enum {string} */
+                                state: "synced" | "syncing" | "waiting" | "paused" | "error" | "logged_out";
+                                version?: string;
+                            } | null;
                             syncStatusAt: string | null;
                         };
                     };
@@ -9653,6 +10856,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         capabilities: {
+                            hubProof: boolean;
+                            hubRules: boolean;
                             mediaPrep: boolean;
                             mlCompute: boolean;
                             storage: boolean;
@@ -9669,7 +10874,40 @@ export interface operations {
                         name: string;
                         relayUrl: string | null;
                         rootFiles: string | null;
-                        syncStatus: Record<string, never> | null;
+                        syncStatus: {
+                            blockedBytes?: number;
+                            blockedFiles?: number;
+                            download?: {
+                                activeFiles: number;
+                                fromHub: number;
+                                fromPeers: number;
+                                /** Format: uuid */
+                                sourceNodeId?: string | null;
+                            };
+                            lastError?: string | null;
+                            /** Format: date-time */
+                            lastProgressAt?: string | null;
+                            /** Format: date-time */
+                            lastSyncAt?: string | null;
+                            /** Format: date-time */
+                            loggedOutAt?: string;
+                            pendingBytes?: number;
+                            pendingFiles?: number;
+                            rejected?: {
+                                limitBytes: number | null;
+                                name: string;
+                                path: string;
+                                /** @enum {string} */
+                                reason: "too_large" | "quota" | "refused";
+                                sizeBytes: number;
+                            }[];
+                            rejectedBytes?: number;
+                            rejectedFiles?: number;
+                            speedBps?: number;
+                            /** @enum {string} */
+                            state: "synced" | "syncing" | "waiting" | "paused" | "error" | "logged_out";
+                            version?: string;
+                        } | null;
                         syncStatusAt: string | null;
                     };
                 };
@@ -9807,6 +11045,77 @@ export interface operations {
             };
         };
     };
+    ReplicaProofController_answers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description At most 50 answers and 3 MiB of base64 slice data per call (about 4 answers of 32 x 16 KiB groups, 1 with 64 KiB groups). Answers past the byte budget get outcome unknown and stay open: resend them in the next call. */
+        requestBody: {
+            content: {
+                "application/json": {
+                    answers: {
+                        challengeId: string;
+                        missing?: boolean;
+                        slices?: {
+                            /** @description base64 */
+                            data: string;
+                            group: number;
+                            path: string[];
+                        }[];
+                    }[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results: {
+                            challengeId: string;
+                            /** @enum {string} */
+                            outcome: "proven" | "mismatch" | "expired" | "unknown";
+                        }[];
+                    };
+                };
+            };
+        };
+    };
+    ReplicaProofController_requests: {
+        parameters: {
+            query?: {
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        requests: {
+                            challengeId: string;
+                            groupKib: number;
+                            groups: number[];
+                            hash: string;
+                            nonce: string;
+                            size: number;
+                        }[];
+                    };
+                };
+            };
+        };
+    };
     DriveController_replicasByHash: {
         parameters: {
             query?: never;
@@ -9910,6 +11219,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         bytes: number;
+                        deviceOnlyBytes: number;
+                        /** @description Held by devices and never uploaded (folder rule); not in notOnHub */
+                        deviceOnlyFiles: number;
                         files: number;
                         notOnHub: {
                             bytes: number;
@@ -9920,6 +11232,9 @@ export interface operations {
                                 lastSeenAt: string | null;
                                 name: string;
                                 nodeId: string;
+                                offHubOnlyHereBytes: number;
+                                /** @description Only with features.rules. Not in files: kept off Q Hub by a folder rule and held by this device alone */
+                                offHubOnlyHereFiles: number;
                             }[];
                             files: number;
                             nowhere: {
@@ -9943,6 +11258,28 @@ export interface operations {
                             bytes: number;
                             files: number;
                         };
+                        yandexConfirmedBytes: number;
+                        /** @description Only with features.rules: files of connected folders whose present content the provider holds */
+                        yandexConfirmedFiles: number;
+                        /** @description Only with features.rules: live devices holding such files */
+                        yandexDevices: {
+                            kind: string;
+                            name: string;
+                            nodeId: string;
+                            yandexConfirmedBytes: number;
+                            yandexConfirmedFiles: number;
+                            yandexUnconfirmedBytes: number;
+                            yandexUnconfirmedFiles: number;
+                        }[];
+                        yandexOffHubBytes: number;
+                        /** @description Only with features.rules: of yandexConfirmedFiles, those without bytes on Q Hub */
+                        yandexOffHubFiles: number;
+                        yandexUnconfirmedBytes: number;
+                        /** @description Same folders, the others without bytes on Q Hub: only on devices or nowhere */
+                        yandexUnconfirmedFiles: number;
+                        yandexUnconfirmedRuledBytes: number;
+                        /** @description Only with features.rules: of yandexUnconfirmedFiles, those under the rule */
+                        yandexUnconfirmedRuledFiles: number;
                     };
                 };
             };
@@ -9964,12 +11301,24 @@ export interface operations {
                 content: {
                     "application/json": {
                         folders: {
+                            /** @description Only with features.rules */
+                            belowRequiredFiles: number;
                             bytes: number;
+                            /** @description Only with features.rules: the folder is, or lies in, a connected folder */
+                            externalProvider: string | null;
                             files: number;
                             folderId: string | null;
                             name: string | null;
+                            /** @description Only with features.rules */
+                            noDeviceFiles: number;
                             onHubBytes: number;
                             onHubFiles: number;
+                            yandexConfirmedBytes: number;
+                            /** @description Only with features.rules: files of connected folders whose present content the provider holds */
+                            yandexConfirmedFiles: number;
+                            yandexUnconfirmedBytes: number;
+                            /** @description Same folders, the others without bytes on Q Hub: only on devices or nowhere */
+                            yandexUnconfirmedFiles: number;
                         }[];
                     };
                 };
@@ -10112,22 +11461,66 @@ export interface operations {
                             singleCopyFiles: number;
                             unsafeFiles: number;
                         }[];
+                        /** @description Which hub placement features work now (flag on and its prerequisites on) */
+                        features: {
+                            bytesQuota: boolean;
+                            downloadSource: boolean;
+                            drop: boolean;
+                            move: boolean;
+                            proof: boolean;
+                            rules: boolean;
+                        };
                         folders: {
+                            /** @description Only with features.rules */
+                            belowRequiredFiles: number;
                             bytes: number;
                             devices: {
                                 bytes: number;
                                 files: number;
                                 nodeId: string;
                                 onlyHereFiles: number;
+                                yandexConfirmedBytes: number;
+                                /** @description Only with features.rules: files of connected folders whose present content the provider holds */
+                                yandexConfirmedFiles: number;
+                                yandexUnconfirmedBytes: number;
+                                /** @description Same folders, the others without bytes on Q Hub: only on devices or nowhere */
+                                yandexUnconfirmedFiles: number;
                             }[];
+                            /** @description Nearest rule up the tree; only with features.rules */
+                            effectiveHubRule: {
+                                allowSingleCopy: boolean;
+                                fromFolderId: string;
+                                /** @enum {string} */
+                                mode: "keep" | "device_only";
+                            } | null;
+                            /** @description Only with features.rules: the folder is, or lies in, a connected folder */
+                            externalProvider: string | null;
                             files: number;
                             folderId: string | null;
+                            /** @description Own rule of the folder; only with features.rules */
+                            hubRule: {
+                                allowSingleCopy: boolean;
+                                /** @enum {string} */
+                                mode: "keep" | "device_only";
+                            } | null;
                             name: string | null;
+                            /** @description Only with features.rules */
+                            noDeviceFiles: number;
                             onHubBytes: number;
                             onHubFiles: number;
+                            /** @description Only with features.rules: nested folders are rows too, counts cover the whole subtree */
+                            parentId: string | null;
                             singleCopyFiles: number;
                             unsafeFiles: number;
+                            yandexConfirmedBytes: number;
+                            /** @description Only with features.rules: files of connected folders whose present content the provider holds */
+                            yandexConfirmedFiles: number;
+                            yandexUnconfirmedBytes: number;
+                            /** @description Same folders, the others without bytes on Q Hub: only on devices or nowhere */
+                            yandexUnconfirmedFiles: number;
                         }[];
+                        /** @description Present when nested folders were cut at 5000 rows */
+                        foldersTruncated: boolean;
                     };
                 };
             };
@@ -13298,9 +14691,57 @@ export interface operations {
             };
         };
     };
+    FacesController_updateFace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                faceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFaceBodyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoFaceDto"];
+                };
+            };
+        };
+    };
+    FacesController_crop: {
+        parameters: {
+            query?: {
+                t?: string;
+            };
+            header?: never;
+            path: {
+                faceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     FeedController_items: {
         parameters: {
             query?: {
+                /** @description Comma-separated person UUIDs (1..10, AND semantics for photos containing all listed people) */
+                personIds?: unknown;
                 /** @description Up to two of date, folder, album, size, owner (default: date); non-date keys must be in sort */
                 levels?: unknown;
                 /** @description Comma-separated key:dir[:sub]; keys date, folder, album, size, owner (owner takes no sub: own files first, then by name) */
@@ -13327,6 +14768,8 @@ export interface operations {
     FeedController_summary: {
         parameters: {
             query?: {
+                /** @description Comma-separated person UUIDs (1..10, AND semantics for photos containing all listed people) */
+                personIds?: unknown;
                 /** @description Up to two of date, folder, album, size, owner (default: date); non-date keys must be in sort */
                 levels?: unknown;
                 /** @description Comma-separated key:dir[:sub]; keys date, folder, album, size, owner (owner takes no sub: own files first, then by name) */
@@ -13390,6 +14833,27 @@ export interface operations {
                             favorite: boolean;
                             rating: number | null;
                         };
+                        faces?: {
+                            box: {
+                                x1: number;
+                                x2: number;
+                                y1: number;
+                                y2: number;
+                            };
+                            cropUrl: string;
+                            /** Format: uuid */
+                            faceId: string;
+                            imageHeight: number;
+                            imageWidth: number;
+                            personHidden: boolean;
+                            /** Format: uuid */
+                            personId: string | null;
+                            personName: string | null;
+                            personPhotoCount: number;
+                            score: number;
+                            /** @enum {string} */
+                            source: "ml" | "manual" | "immich_import";
+                        }[];
                         folderPath: {
                             id: string;
                             name: string;
@@ -13478,6 +14942,181 @@ export interface operations {
             };
         };
     };
+    PeopleController_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                q?: string;
+                search?: string;
+                includeUnnamed?: boolean;
+                includeHidden?: boolean;
+                includeFileIds?: boolean;
+                section?: "library" | "photos" | "favorites" | "mine" | "recent";
+                folderId?: string;
+                albumId?: string;
+                spaceId?: string;
+                scope?: "all" | "mine";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleListResponseDto"];
+                };
+            };
+        };
+    };
+    PeopleController_getOne: {
+        parameters: {
+            query?: {
+                scope?: "all" | "mine";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonDetailsDto"];
+                };
+            };
+        };
+    };
+    PeopleController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePersonBodyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonSummaryDto"];
+                };
+            };
+        };
+    };
+    PeopleController_faces: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonFacesResponseDto"];
+                };
+            };
+        };
+    };
+    PeopleController_merge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergePeopleBodyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergePeopleResponseDto"];
+                };
+            };
+        };
+    };
+    PeopleController_split: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitPersonBodyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitPersonResponseDto"];
+                };
+            };
+        };
+    };
+    PeopleController_thumbnail: {
+        parameters: {
+            query?: {
+                t?: string;
+                scope?: "all" | "mine";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     SearchController_search: {
         parameters: {
             query?: never;
@@ -13485,7 +15124,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchPhotosBodyDto"];
+            };
+        };
         responses: {
             200: {
                 headers: {

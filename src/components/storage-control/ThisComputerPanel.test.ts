@@ -5,7 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
-  getSafety: vi.fn(), getStorageMap: vi.fn(),
+  getSafety: vi.fn(), getStorageMap: vi.fn(), getLogoutImpact: vi.fn(),
   service: vi.fn(), request: vi.fn(), openFolder: vi.fn(), autostartGet: vi.fn(), autostartSet: vi.fn(),
   logout: vi.fn(), refresh: vi.fn(), resumeConfirmed: vi.fn(), restoreMissing: vi.fn(), setCleanup: vi.fn(),
 }));
@@ -18,10 +18,11 @@ vi.mock('../../desktop/bridge', () => ({
     restoreMissing: h.restoreMissing, setCleanup: h.setCleanup,
   },
 }));
-vi.mock('../../api/drive', async (orig) => ({ ...(await orig<typeof import('../../api/drive')>()), driveApi: { getSafety: h.getSafety, getStorageMap: h.getStorageMap } }));
+vi.mock('../../api/drive', async (orig) => ({ ...(await orig<typeof import('../../api/drive')>()), driveApi: { getSafety: h.getSafety, getStorageMap: h.getStorageMap, getLogoutImpact: h.getLogoutImpact } }));
 vi.mock('../../desktop/useLocalNode', () => ({ useLocalNode: () => node.current }));
 vi.mock('../../desktop/ConnectComputerDialog.vue', () => ({ default: { emits: ['close'], template: '<div data-connect-dialog-stub />' } }));
 
+import { ApiError } from '../../api/client';
 import { useI18n } from '../../composables/useI18n';
 import ThisComputerPanel from './ThisComputerPanel.vue';
 
@@ -87,6 +88,7 @@ describe('ThisComputerPanel', () => {
   const { setLocale } = useI18n();
   beforeEach(() => {
     vi.clearAllMocks();
+    h.getLogoutImpact.mockResolvedValue({ toZero: { files: 0, bytes: 0, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } });
     setLocale('ru');
     node.current = makeNode();
     h.autostartGet.mockResolvedValue(true);
@@ -327,5 +329,275 @@ describe('ThisComputerPanel', () => {
     expect(mountPanel().find('[data-cleanup-switch]').exists()).toBe(false);
     node.current = makeNode({ features: ref(['pause', 'cleanup']) });
     expect(mountPanel().find('[data-cleanup-switch]').exists()).toBe(true);
+  });
+});
+
+describe('ThisComputerPanel: files at risk on disconnect', () => {
+  const empty = { files: 0, bytes: 0, sample: [] };
+  const risk = {
+    nodeId: 'pc', belowRequired: empty, truncated: false,
+    toZero: { files: 1, bytes: 10, sample: [{ fileId: 'i', name: 'a.jpg', path: '/a.jpg', copiesAfter: 0, required: 2 }] },
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.getSafety.mockResolvedValue({ notOnHub: { devices: [] } });
+    h.getStorageMap.mockResolvedValue({ folders: [] });
+    h.getLogoutImpact.mockResolvedValue(risk);
+    h.logout.mockResolvedValue({});
+    h.autostartGet.mockResolvedValue(true);
+    h.refresh.mockResolvedValue(undefined);
+    useI18n().setLocale('ru');
+    document.body.innerHTML = '';
+    node.current = makeNode();
+  });
+
+  async function openDialog() {
+    const w = mountPanel();
+    await w.find('[data-pc-menu-btn]').trigger('click');
+    await w.find('[data-pc-disconnect]').trigger('click');
+    await flushPromises();
+    return w;
+  }
+
+  it('lists the files, keeps «Отмена» focused and cancels without disconnecting', async () => {
+    const w = await openDialog();
+    expect(h.getLogoutImpact).toHaveBeenCalledWith('pc');
+    expect(w.findAll('[data-impact-file]')).toHaveLength(1);
+    expect(document.activeElement).toBe(w.get('[data-pc-disconnect-cancel]').element);
+    const text = w.get('[data-pc-disconnect-dialog] .dlg-t');
+    expect(text.text()).toContain('Синхронизация остановится');
+    expect(text.element.compareDocumentPosition(w.get('[data-logout-impact]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await w.get('[data-pc-disconnect-cancel]').trigger('click');
+    expect(h.logout).not.toHaveBeenCalled();
+  });
+
+  it('«Отключить всё равно» disconnects exactly once on a double click', async () => {
+    const w = await openDialog();
+    const go = w.get('[data-pc-disconnect-go]');
+    expect(go.text()).toBe('Отключить всё равно');
+    const el = go.element as HTMLButtonElement;
+    el.click();
+    el.click();
+    await flushPromises();
+    expect(h.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['404', () => Promise.reject(new ApiError(404, 'x', { code: 'feature_disabled' }))],
+    ['409 prerequisite_flag_off', () => Promise.reject(new ApiError(409, 'x', { code: 'prerequisite_flag_off' }))],
+  ])('%s: the dialog is as before', async (_name, answer) => {
+    h.getLogoutImpact.mockImplementation(answer);
+    const w = await openDialog();
+    expect(w.find('[data-logout-impact]').exists()).toBe(false);
+    expect(w.find('[data-impact-unknown]').exists()).toBe(false);
+    expect(w.get('[data-pc-disconnect-dialog]').text()).toContain('останутся на диске');
+    expect(w.get('[data-pc-disconnect-go]').text()).toBe('Отключить');
+    expect(w.get('[data-pc-disconnect-go]').attributes('disabled')).toBeUndefined();
+  });
+
+  it('a failed check is said plainly, can be repeated and never blocks', async () => {
+    h.getLogoutImpact.mockRejectedValue(new TypeError('Failed to fetch'));
+    const w = await openDialog();
+    expect(w.get('[data-impact-unknown]').text()).toContain('Не удалось проверить');
+    expect(document.activeElement).toBe(w.get('[data-pc-disconnect-cancel]').element);
+    expect(w.get('[data-pc-disconnect-go]').text()).toBe('Отключить всё равно');
+    await w.get('[data-impact-recheck]').trigger('click');
+    await flushPromises();
+    expect(h.getLogoutImpact).toHaveBeenCalledTimes(2);
+    await w.get('[data-pc-disconnect-go]').trigger('click');
+    expect(h.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('both checks failed: one «Не удалось проверить», the button stays and is described by it', async () => {
+    h.getStorageMap.mockRejectedValue(new Error('offline'));
+    h.getSafety.mockRejectedValue(new Error('offline'));
+    h.getLogoutImpact.mockRejectedValue(new TypeError('Failed to fetch'));
+    const w = await openDialog();
+    const warn = w.get('[data-pc-disconnect-only-here]');
+    expect(warn.text()).toBe(useI18n().t('dskDisconnectUnknown'));
+    expect(warn.attributes('role')).toBe('alert');
+    expect(w.get('[data-impact-unknown]').text()).toBe('Проверить снова');
+    expect(w.get('[data-impact-recheck]').attributes('aria-describedby')).toBe(warn.attributes('id'));
+    expect(warn.attributes('id')).toBeTruthy();
+  });
+
+  it('a hub that hangs holds the button for 8 s at most; «Отмена» works meanwhile', async () => {
+    vi.useFakeTimers();
+    try {
+      h.getLogoutImpact.mockReturnValue(new Promise(() => undefined));
+      const w = await openDialog();
+      expect(w.get('[data-pc-disconnect-go]').attributes('disabled')).toBeDefined();
+      expect(w.get('[data-pc-disconnect-cancel]').attributes('disabled')).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(8000);
+      await flushPromises();
+      expect(w.get('[data-pc-disconnect-go]').attributes('disabled')).toBeUndefined();
+      expect(w.find('[data-impact-unknown]').exists()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('ThisComputerPanel: folders the service holds back', () => {
+  const { setLocale } = useI18n();
+  const entry = (name: string, owner: string | null = 'other') => ({ name, path: `Общее/${name}`, owner });
+  const show = (n: number, over: Record<string, unknown> = {}) => {
+    node.current = makeNode({ held: ref(Array.from({ length: n }, (_, i) => ({ ...entry(`П${i}`), kind: 'folder' }))), ...over });
+    return mountPanel();
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setLocale('ru');
+    h.autostartGet.mockResolvedValue(true);
+    document.body.innerHTML = '';
+  });
+
+  it.each([
+    [1, 'Синхронизировано, кроме 1 папки'], [2, 'Синхронизировано, кроме 2 папок'],
+    [5, 'Синхронизировано, кроме 5 папок'], [21, 'Синхронизировано, кроме 21 папки'],
+  ])('does not say «всё» while %i are held', (n, text) => {
+    const w = show(n);
+    expect(w.get('[data-pc-line]').text()).toBe(text);
+    expect(w.get('[data-pc-line]').classes()).toContain('st-pause');
+  });
+
+  it.each([
+    [1, 'Синхронизировано, кроме 1 папки или файла'], [2, 'Синхронизировано, кроме 2 папок и файлов'],
+    [21, 'Синхронизировано, кроме 21 папки или файла'],
+  ])('does not call a held item a folder when it may be a file (%i)', (n, text) => {
+    node.current = makeNode({ held: ref(Array.from({ length: n }, (_, i) => entry(`П${i}`))) });
+    expect(mountPanel().get('[data-pc-line]').text()).toBe(text);
+  });
+
+  it('in English', () => {
+    setLocale('en');
+    expect(show(1).get('[data-pc-line]').text()).toBe('In sync, except 1 folder');
+    expect(show(2).get('[data-pc-line]').text()).toBe('In sync, except 2 folders');
+  });
+
+  it('lists one entry per folder: why, what to do, where', () => {
+    node.current = makeNode({ held: ref([entry('Счета'), entry('Фото', 'own'), entry('Разное', null)]) });
+    const w = mountPanel();
+    const items = w.findAll('[data-held-folder]');
+    expect(items).toHaveLength(3);
+    expect(items[0]!.text()).toContain('Папка «Счета» не отправляется на сервер: она под «не на Q Hub», а её перенесли в общую папку другого человека. Файлы остаются на этом компьютере.');
+    expect(items[0]!.text()).toContain('Верните папку на прежнее место или снимите «не на Q Hub».');
+    expect(items[0]!.text()).toContain('Общее/Счета');
+    expect(items[1]!.text()).toContain('«Фото» не отправляется на сервер: перенос не принят, правило «не на Q Hub» и общий доступ несовместимы. Файлы остаются на этом компьютере.');
+    expect(items[1]!.text()).toContain('Верните на прежнее место или снимите «не на Q Hub».');
+    expect(items[1]!.text()).not.toContain('вашу общую папку');
+    expect(items[2]!.text()).toContain('«Разное» не отправляется на сервер. Файлы остаются на этом компьютере.');
+    expect(items[2]!.text()).not.toContain('Папка «Разное»');
+    expect(w.get('[data-held]').attributes('aria-label')).toBe('Папки, которые не отправляются на сервер');
+  });
+
+  it('keeps the other states word for word, with the block under them', () => {
+    const w = show(1, { state: ref('paused') });
+    expect(w.get('[data-pc-line]').text()).toBe('Синхронизация на паузе');
+    expect(w.find('[data-held]').exists()).toBe(true);
+  });
+
+  it('says nothing new without held folders, or for a computer of another account', () => {
+    const plain = show(0);
+    expect(plain.get('[data-pc-line]').text()).toBe('Всё синхронизировано');
+    expect(plain.find('[data-held]').exists()).toBe(false);
+    expect(show(1, { state: ref('wrong_account'), ownership: ref('other') }).find('[data-held]').exists()).toBe(false);
+  });
+});
+
+describe('ThisComputerPanel: disconnecting with a held folder', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useI18n().setLocale('ru');
+    h.autostartGet.mockResolvedValue(true);
+    h.getStorageMap.mockResolvedValue({ folders: [] });
+    h.getLogoutImpact.mockResolvedValue({ toZero: { files: 0, bytes: 0, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } });
+    document.body.innerHTML = '';
+  });
+
+  it('says that its files may be only on this computer, and the button is «всё равно»', async () => {
+    node.current = makeNode({ held: ref([{ name: 'Счета', path: 'Счета', owner: 'own' }]) });
+    const w = mountPanel();
+    await w.get('[data-pc-menu-btn]').trigger('click');
+    await w.get('[data-pc-disconnect]').trigger('click');
+    await flushPromises();
+    expect(w.get('[data-pc-disconnect-held]').text()).toContain('«Счета»');
+    expect(w.get('[data-pc-disconnect-go]').text()).toBe('Отключить всё равно');
+  });
+});
+
+describe('ThisComputerPanel: the disconnect warning while checking again', () => {
+  it('stays on screen', async () => {
+    vi.clearAllMocks();
+    useI18n().setLocale('ru');
+    document.body.innerHTML = '';
+    h.autostartGet.mockResolvedValue(true);
+    h.getStorageMap.mockRejectedValue(new Error('no map'));
+    h.getSafety.mockRejectedValue(new Error('500'));
+    h.getLogoutImpact.mockRejectedValue(new Error('500'));
+    node.current = makeNode();
+    const w = mountPanel();
+    await w.get('[data-pc-menu-btn]').trigger('click');
+    await w.get('[data-pc-disconnect]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-pc-disconnect-only-here]').exists()).toBe(true);
+    h.getStorageMap.mockReturnValue(new Promise(() => {}));
+    await w.get('[data-impact-recheck]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-pc-disconnect-only-here]').exists()).toBe(true);
+  });
+});
+
+describe('ThisComputerPanel: a held file and content that left its folder', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useI18n().setLocale('ru');
+    h.autostartGet.mockResolvedValue(true);
+    document.body.innerHTML = '';
+  });
+  const items = (...held: Array<Record<string, unknown>>) => {
+    node.current = makeNode({ held: ref(held.map((e) => ({ path: '', ...e }))) });
+    return mountPanel();
+  };
+  const text = (e: Record<string, unknown>) => items(e).get('[data-held-folder]').text();
+
+  it.each([
+    ['other', 'file', 'Файл «a» не отправляется на сервер: он под «не на Q Hub», а его перенесли в общую папку другого человека. Файл остаётся на этом компьютере.', 'Верните файл на прежнее место'],
+    ['other', 'folder', 'Папка «a» не отправляется на сервер: она под', 'Верните папку на прежнее место'],
+    ['own', 'file', 'Файл «a» не отправляется на сервер: перенос не принят, правило «не на Q Hub» и общий доступ несовместимы. Файл остаётся на этом компьютере.', 'Верните на прежнее место'],
+    ['own', 'folder', 'Папка «a» не отправляется на сервер: перенос не принят', 'Верните на прежнее место'],
+    [null, 'file', 'Файл «a» не отправляется на сервер. Файл остаётся на этом компьютере.', 'Верните на прежнее место'],
+  ])('names what it is (%s, %s)', (owner, kind, sentence, action) => {
+    const got = text({ name: 'a', owner, kind });
+    expect(got).toContain(sentence);
+    expect(got).toContain(action);
+  });
+
+  it('distinguishes unavailable rules and shows where content was found', () => {
+    const notice = text({ name: 'Фото', owner: 'moved', kind: 'folder', rulesUnavailable: true, foundAt: 'Общие/Фото' });
+    expect(notice).toContain('Не удалось проверить правила Q Hub');
+    expect(notice).toContain('Общие/Фото');
+    expect(notice).not.toContain('удалите');
+  });
+
+  it('says why content that left a «не на Q Hub» folder is held, and the ways out', () => {
+    const w = items({ name: 'a', owner: 'moved', kind: 'folder' });
+    expect(w.get('[data-held-folder]').text()).toBe('Папка «a» не отправляется на сервер: то же содержимое было в папке «не на Q Hub» и оттуда пропало, и непонятно, переместили это или скопировали. Файлы остаются на этом компьютере.Верните на место папку с «не на Q Hub», снимите с неё «не на Q Hub» или удалите на Q Hub файлы той папки.');
+    useI18n().setLocale('en');
+    expect(text({ name: 'a', owner: 'moved', kind: 'file' })).toContain('or delete on Q Hub the files of that folder.');
+    expect(text({ name: 'a', owner: 'moved', kind: 'file' })).toContain('The file “a” is not being sent to the server: the same content was in a “not on Q Hub” folder and disappeared from there, and it is not clear whether this was moved or copied. The file stays on this computer.');
+  });
+
+  it('names the folder that is the reason and what waits, once the service says which', () => {
+    const got = text({ name: 'Новые', owner: 'moved', kind: 'folder', source: 'Фото' });
+    expect(got).toContain('Папка «Новые» ждёт: папка «Фото» с «не на Q Hub» не на своём месте. Пока это так, новые и перемещённые папки не отправляются на сервер.');
+    expect(got).toContain('Верните папку «Фото» на место, снимите с неё «не на Q Hub» или удалите на Q Hub файлы папки «Фото».');
+    useI18n().setLocale('en');
+    expect(text({ name: 'a', owner: 'moved', kind: 'folder', source: 'Photos' })).toContain('or delete on Q Hub the files of the folder “Photos”.');
+  });
+
+  it('names the block after what is in it', () => {
+    expect(items({ name: 'a', owner: 'own', kind: 'file' }).get('[data-held]').attributes('aria-label')).toBe('Папки и файлы, которые не отправляются на сервер');
   });
 });

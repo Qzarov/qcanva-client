@@ -47,6 +47,8 @@ export interface ParsedExplorerLocation {
   provider?: StorageProviderId;
   cloudPath?: string;
   albumKey?: string;
+  mediaSection?: 'people';
+  personId?: string;
   isMarkdownFile: boolean;
   fileName?: string;
   parentPath?: string;
@@ -399,6 +401,16 @@ export function parseExplorerPath(rawPathname: string): ParsedExplorerLocation |
     return { namespace: 'home', segments: [], isMarkdownFile: false };
   }
   if (head === 'media') {
+    if (rawSegments[1] === 'people') {
+      const personId = rawSegments[2] ? safeDecodeSegment(rawSegments[2]) : undefined;
+      return {
+        namespace: 'media',
+        mediaSection: 'people',
+        ...(personId ? { personId } : {}),
+        segments: [],
+        isMarkdownFile: false,
+      };
+    }
     const albumKey = rawSegments[1] === 'spaces' && rawSegments[2] ? safeDecodeSegment(rawSegments[2]) : undefined;
     return { namespace: 'media', ...(albumKey ? { albumKey } : {}), segments: [], isMarkdownFile: false };
   }

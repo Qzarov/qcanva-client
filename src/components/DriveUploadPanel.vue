@@ -62,6 +62,13 @@
 
           <template v-else-if="upload.status === 'error'">
             <span class="drive-upload-status-error" :title="upload.errorMessage">{{ upload.errorMessage }}</span>
+            <button
+              v-if="upload.retry"
+              type="button"
+              class="drive-upload-retry-btn"
+              :data-upload-retry="upload.id"
+              @click="upload.retry?.()"
+            >{{ t('retry') }}</button>
           </template>
 
           <template v-else-if="upload.status === 'cancelled'">
@@ -88,6 +95,8 @@ export type DriveUploadItem = {
   status: 'uploading' | 'done' | 'error' | 'cancelled';
   errorMessage?: string;
   abort?: () => void;
+  /** Set on a failed file that is worth sending again by hand. */
+  retry?: () => void;
 };
 
 const props = defineProps<{
@@ -255,9 +264,21 @@ const allUploadsFinished = computed(() => props.uploads.length > 0 && props.uplo
   color: var(--ui-danger, #fb464c);
   font-weight: 500;
   font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.drive-upload-retry-btn {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid var(--ui-border, #2a3a2e);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-text, #f8fff8);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
 
 .drive-upload-status-cancelled {

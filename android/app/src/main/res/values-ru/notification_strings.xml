@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same wording as hubErrRuleActive and qcHubShared of the web app (src/composables/useI18n.ts). -->
+    <string name="notification_refusal_rule_active">Это затрагивает папку, которая не хранится на Q Hub, поэтому открыть доступ или переместить нельзя. Сначала включите «Хранить на Q Hub» у папки с этим правилом</string>
+    <string name="notification_refusal_folder_shared">Нельзя: к папке открыт доступ другим людям. Сначала закройте доступ</string>
+</resources>

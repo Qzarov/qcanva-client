@@ -336,6 +336,44 @@ describe('qspaceShell shared files receiver & upload coordinator', () => {
     expect(coordinator.getPendingCount()).toBe(0);
   });
 
+  it('keeps a share the hub is too busy for, and sends it again only when asked', async () => {
+    const busy = Object.assign(new Error('Q Hub занят'), { status: 503, body: { code: 'hub_drop_in_progress' } });
+    const clearFiles = vi.fn(async () => {});
+    const failTask = vi.fn();
+    const removeTask = vi.fn();
+    const uploadFile = vi.fn(() => ({ promise: Promise.resolve({ items: [] }), abort: vi.fn() }))
+      .mockImplementationOnce(() => ({ promise: Promise.reject(busy), abort: vi.fn() }));
+    const coordinator = createSharedFilesUploadCoordinator({
+      isAuthenticated: () => true,
+      uploadFile,
+      readFile: async (item) => new File(['abc'], item.name, { type: item.mimeType }),
+      clearFiles,
+      journal: { startTask: () => 'task-1', updateTask: vi.fn(), completeTask: vi.fn(), failTask, removeTask },
+      showToast: vi.fn(),
+      getLocale: () => 'ru',
+      haptic: vi.fn(),
+    });
+
+    coordinator.enqueue({ files: [sampleItem], skippedCount: 0 });
+    await flushMicrotasks();
+    expect(failTask).toHaveBeenCalledWith('task-1', 'Q Hub занят', expect.any(Function));
+    expect(clearFiles).not.toHaveBeenCalled();
+
+    // No loop: neither a later flush nor a redelivery of the same file sends it by itself.
+    coordinator.flushPending();
+    coordinator.enqueue({ files: [sampleItem], skippedCount: 0 });
+    await flushMicrotasks();
+    expect(uploadFile).toHaveBeenCalledTimes(1);
+
+    const retry = failTask.mock.calls[0]![2] as () => void;
+    retry();
+    retry();
+    await flushMicrotasks();
+    expect(uploadFile).toHaveBeenCalledTimes(2);
+    expect(removeTask).toHaveBeenCalledWith('task-1');
+    expect(clearFiles).toHaveBeenCalledWith(['share-1']);
+  });
+
   it('calls native clearSharedFiles only on Android', async () => {
     await clearSharedFiles(['a']);
     expect(plugin.clearSharedFiles).not.toHaveBeenCalled();

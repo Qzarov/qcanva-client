@@ -14,7 +14,7 @@
         'is-hidden': isTopChromeHidden,
         'is-mobile-search-expanded': mobileSearchExpanded,
         'is-mobile-album-top': Boolean(isMobileTopbar && effectiveAlbumId),
-        'has-scope-crumb': Boolean(effectiveAlbumId || isYandexMode || selectedPeople.length || searchActive),
+        'has-scope-crumb': Boolean(effectiveAlbumId || isYandexMode || searchActive),
       }"
       data-testid="gallery-topbar"
       @pointerdown="revealTopChrome"
@@ -30,7 +30,8 @@
           :title="t('openNavigation')"
           @click="emit('expand-sidebar')"
         >
-          <PanelLeft :size="16" aria-hidden="true" />
+          <Menu v-if="isMobileTopbar" :size="18" aria-hidden="true" />
+          <PanelLeft v-else :size="16" aria-hidden="true" />
           <span v-if="hasUnread" class="unread-dot" aria-hidden="true" data-unread-dot></span>
         </button>
 
@@ -41,22 +42,23 @@
           data-testid="gallery-album-back"
           :aria-label="t('galleryBack')"
           :title="t('galleryBack')"
-          @click="clearAlbumFilter"
+          @click="clearAlbumFilter()"
         >
           <ArrowLeft :size="18" aria-hidden="true" />
         </button>
 
         <!-- A computer leaves the Space the way it leaves a folder of the files page: back and up. -->
         <template v-if="effectiveAlbumId && !isMobileTopbar">
-          <button type="button" class="dp-icon-btn dp-nav-btn" :aria-label="t('back')" :title="t('back')" :disabled="!canGoBack" data-nav-back @click="goBack">
+          <button type="button" class="dp-icon-btn dp-nav-btn" :aria-label="t('back')" :title="t('back')" :disabled="!canGoBack" data-nav-back @click="goBack()">
             <ArrowLeft :size="16" aria-hidden="true" />
           </button>
-          <button type="button" class="dp-icon-btn dp-nav-btn" :aria-label="t('galleryUp')" :title="t('galleryUp')" data-nav-up @click="clearAlbumFilter">
+          <button type="button" class="dp-icon-btn dp-nav-btn" :aria-label="t('galleryUp')" :title="t('galleryUp')" data-nav-up @click="clearAlbumFilter()">
             <ArrowUp :size="16" aria-hidden="true" />
           </button>
         </template>
 
         <ExplorerInlineSearch
+          v-if="activeSection !== 'people'"
           ref="inlineSearchRef"
           v-model="query"
           v-model:scope-mode="searchScopeMode"
@@ -64,8 +66,11 @@
           v-model:mobile-expanded="mobileSearchExpanded"
           :type-options="galleryTypeOptions"
           :tag-options="galleryTagOptions"
+          :people-options="(showPeopleGrid || isPersonPage) ? [] : searchPeopleOptions"
+          :selected-people="(showPeopleGrid || isPersonPage) ? [] : selectedPeople"
           :selected-tags="searchSelectedTags"
           :total-matched-count="searchActive ? scopedSearchItems.length : scopedCandidateMediaItems.length"
+          :placeholder="showPeopleGrid ? t('galleryPeopleSearchPlaceholder') : ''"
           in-gallery
           :scope-label="scopeLabel"
           :albums="inlineSearchAlbums"
@@ -73,6 +78,7 @@
           :items="inlineSearchItems"
           :loading="searchLoading"
           @update:selected-tags="onUpdateSearchSelectedTags"
+          @toggle-person="toggleFilterPerson"
           @select-album="onOpenAlbum"
           @select-folder="onSearchSelectFolder"
           @open-item="onSearchOpenItem"
@@ -90,21 +96,38 @@
           <ChevronLeft :size="14" aria-hidden="true" />
           <span>{{ yandexScopeName }}</span>
         </button>
-
-        <button
-          v-if="selectedPeople.length > 0"
-          type="button"
-          class="dp-crumb-pill"
-          data-testid="gallery-people-crumb"
-          @click="selectedPeople = []"
-        >
-          <ChevronLeft :size="14" aria-hidden="true" />
-          <span>{{ selectedPeopleLabels.join(', ') }}</span>
-        </button>
       </div>
 
       <div v-if="!(isMobileTopbar && effectiveAlbumId)" class="dp-top-center">
-        <div v-if="showPeopleGrid" class="dp-people-title" data-testid="people-topbar-title">
+        <div
+          v-if="showPeopleGrid && facesEnabled"
+          class="dp-seg-center"
+          role="group"
+          :aria-label="t('galleryPeople')"
+          data-testid="people-scope-seg"
+        >
+          <button
+            type="button"
+            class="dp-seg-btn"
+            :class="{ active: peopleScope === 'all' }"
+            :aria-pressed="peopleScope === 'all'"
+            data-people-scope="all"
+            @click="peopleScope = 'all'"
+          >
+            {{ t('galleryPeopleScopeAll') }}
+          </button>
+          <button
+            type="button"
+            class="dp-seg-btn"
+            :class="{ active: peopleScope === 'mine' }"
+            :aria-pressed="peopleScope === 'mine'"
+            data-people-scope="mine"
+            @click="peopleScope = 'mine'"
+          >
+            {{ t('galleryPeopleScopeMine') }}
+          </button>
+        </div>
+        <div v-else-if="showPeopleGrid" class="dp-people-title" data-testid="people-topbar-title">
           {{ t('galleryPeople') }}
         </div>
         <div v-else-if="activeSection === 'trash'" class="dp-people-title" data-testid="trash-topbar-title">
@@ -135,7 +158,7 @@
       <div class="dp-top-right">
         <template v-if="!showPeopleGrid && activeSection !== 'trash'">
           <button
-            v-if="!(isMobileTopbar && effectiveAlbumId)"
+            v-if="!(isMobileTopbar && (effectiveAlbumId || isPersonPage))"
             type="button"
             class="dp-icon-pill"
             :class="{ active: prefs.galleryAspectMode.value === 'ratio' }"
@@ -180,8 +203,8 @@
             </button>
           </div>
         </template>
-        <!-- The open Space's buttons come here from SpaceInfoBar, as on the files page. -->
-        <div v-if="effectiveAlbumId" ref="spaceTopActions" class="space-top-actions" data-gallery-space-actions></div>
+        <!-- The open Space's or Person's buttons come here from SpaceInfoBar / GalleryPersonHero, as on the files page. -->
+        <div v-if="effectiveAlbumId || isPersonPage" ref="spaceTopActions" class="space-top-actions" data-gallery-space-actions></div>
         <button
           v-if="effectiveAlbumId && isMobileTopbar"
           ref="moreBtnEl"
@@ -209,6 +232,7 @@
     >
       <slot
         name="filters-strip"
+        :chips="galleryStripChips"
         :types="galleryStripTypes"
         :tags="searchSelectedTags"
         :scope-label="scopeLabel"
@@ -218,6 +242,7 @@
         :global-scope-label="t('galleryLibrary')"
         :results-count="searchActive ? scopedSearchItems.length : null"
         :favorites="galleryStripFavorites"
+        :remove-chip="onGalleryStripRemoveChip"
         :remove-type="onGalleryStripRemoveType"
         :remove-tag="onGalleryStripRemoveTag"
         :remove-scope="onGalleryStripRemoveScope"
@@ -226,6 +251,7 @@
         :reset-all="onGalleryStripResetAll"
       >
         <ActiveFiltersStrip
+          :chips="galleryStripChips"
           :types="galleryStripTypes"
           :tags="searchSelectedTags"
           :scope-label="scopeLabel"
@@ -235,6 +261,7 @@
           :global-scope-label="t('galleryLibrary')"
           :results-count="searchActive ? scopedSearchItems.length : null"
           :favorites="galleryStripFavorites"
+          @remove-chip="onGalleryStripRemoveChip"
           @remove-type="onGalleryStripRemoveType"
           @remove-tag="onGalleryStripRemoveTag"
           @update:scope-mode="onGalleryStripSetScopeMode"
@@ -389,13 +416,63 @@
           <DashboardTrash @restored="onTrashRestored" @feedback="onTrashFeedback" />
         </div>
 
-        <!-- People grid -->
+        <!-- People grid (built on canonical TileBody.vue "Кадр" 1:1) -->
         <div v-else-if="showPeopleGrid" class="dp-people-scroll">
           <GalleryPeopleGrid
-            :people="resolvedPeople"
+            ref="peopleGridRef"
+            :people="filteredPeopleGridList"
             :selected-ids="selectedPeople"
+            :multi-selected-ids="peopleMultiSelectedList"
+            :scope="peopleScope"
+            :show-hidden="peopleShowHidden"
+            :hidden-count="peopleHiddenCount"
+            :has-active-filter="Boolean(query.trim()) || peopleShowHidden || peopleScope === 'mine'"
+            :loading="peopleLoading"
+            :indexing="peopleIndexing"
             @select="onSelectPeople"
+            @toggle-select="onTogglePeopleMultiSelect"
+            @rename="onRenamePerson"
+            @merge="onMergePeople"
+            @contextmenu="onPersonContextMenu"
+            @toggle-hidden="peopleShowHidden = !peopleShowHidden"
+            @reset-filters="onResetPeopleGridFilters"
           />
+          <Transition name="dp-drop-banner-pop">
+            <div
+              v-if="peopleMultiSelectedList.length > 0"
+              class="dp-people-fmb"
+              role="toolbar"
+              :aria-label="t('galleryPeople')"
+              data-testid="people-multiselect-bar"
+            >
+              <span class="dp-people-fmb-count">{{ fmt('galleryGroupSelected', { n: peopleMultiSelectedList.length }) }}</span>
+              <button
+                v-if="peopleMultiSelectedList.length >= 2"
+                type="button"
+                class="dp-people-fmb-btn is-accent"
+                @click="onMergeSelectedPeople"
+              >
+                <GitMerge :size="15" aria-hidden="true" />
+                <span>{{ t('galleryPeopleMergeAction') }}</span>
+              </button>
+              <button
+                type="button"
+                class="dp-people-fmb-btn"
+                @click="onHideSelectedPeople"
+              >
+                <EyeOff :size="15" aria-hidden="true" />
+                <span>{{ t('galleryPeopleHide') }}</span>
+              </button>
+              <button
+                type="button"
+                class="dp-icon-btn dp-people-fmb-close"
+                :aria-label="t('photosClose')"
+                @click="clearPeopleMultiSelect"
+              >
+                <X :size="15" aria-hidden="true" />
+              </button>
+            </div>
+          </Transition>
         </div>
 
         <!-- Continuous edge-to-edge photo wall -->
@@ -416,6 +493,7 @@
           :people-filter="selectedPeople"
           :recent-limit="activeSection === 'recent' ? RECENT_LIMIT : null"
           :headroom-hidden="isTopChromeHidden"
+          :top-inset="hasActiveFiltersStrip ? Math.round(filtersStripMeasuredHeight || 38) : 0"
           :lead-height="showAlbumHero ? albumHeroHeight : 0"
           :selected="selected"
           :current="currentId"
@@ -447,15 +525,35 @@
           @first-screen-ready="onFirstScreenReady"
         >
           <template #lead>
-            <!-- The Space's head, the same as on the files page, scrolls with the photos. -->
-            <div v-if="showAlbumHero && effectiveAlbumId" ref="albumHeroEl" class="dp-album-hero" data-testid="dp-album-hero" @pointerdown.stop @click.stop>
+            <!-- The Space's head, Person Hero, and/or horizontal PeopleFilterStrip scroll seamlessly with the photos. -->
+            <div v-if="showAlbumHero" ref="albumHeroEl" class="dp-album-hero" data-testid="dp-album-hero" @pointerdown.stop @click.stop>
               <SpaceInfoBar
+                v-if="effectiveAlbumId"
                 :space-id="effectiveAlbumId"
                 mode="media"
                 :actions-to="spaceTopActions"
                 @leave="leaveSpace"
                 @share="(...args) => emit('share-album', ...args)"
                 @feedback="(kind, message) => toast.show(message, kind)"
+              />
+              <GalleryPersonHero
+                v-else-if="isPersonPage"
+                ref="personHeroRef"
+                :people="selectedPeopleSummaries"
+                :total-photos="lastFeedTotal"
+                :scope="peopleScope"
+                :actions-to="spaceTopActions"
+                @rename="onRenamePerson"
+                @pick-cover="openCoverModal"
+                @more="onPersonContextMenu"
+              />
+              <PeopleFilterStrip
+                v-if="showPeopleStrip"
+                :people="contextStripPeople"
+                :selected-ids="selectedPeople"
+                :show-clear="true"
+                @toggle="toggleFilterPerson"
+                @clear="selectedPeople = []"
               />
             </div>
           </template>
@@ -520,6 +618,8 @@
               @close="closePanel"
               @open-folder="onOpenFolder"
               @open-album="onOpenAlbum"
+              @open-person="onOpenPersonFromPanel"
+              @faces-changed="reloadPeopleLists"
               @select-tag="onSelectSearchTag"
               @group-favorite="toggleFavoriteAction"
               @group-share="shareAction"
@@ -891,6 +991,8 @@
       @albums-changed="onViewerAlbumsChanged"
       @panel-changed="onPanelChanged"
       @select-tag="onViewerSelectTag"
+      @open-person="onOpenPersonFromPanel"
+      @faces-changed="reloadPeopleLists"
       @transfer-to-qspace="onViewerTransferToQspace"
     />
 
@@ -945,6 +1047,77 @@
         </div>
       </div>
     </div>
+
+    <!-- Person context menu (desktop popover / mobile bottom sheet) -->
+    <div
+      v-if="personCtxMenu && isCompactSheet"
+      class="dp-ctx-backdrop"
+      @click="personCtxMenu = null"
+    ></div>
+    <Transition name="card-menu-pop">
+      <div
+        v-if="personCtxMenu"
+        ref="personCtxMenuEl"
+        class="dp-ctx-menu"
+        :class="{ 'is-sheet': isCompactSheet }"
+        role="menu"
+        data-floating-popup
+        data-testid="person-context-menu"
+        :style="isCompactSheet ? undefined : { left: `${personCtxMenu.x}px`, top: `${personCtxMenu.y}px` }"
+        @click.stop
+      >
+        <div v-if="isCompactSheet" class="dp-ctx-sheet-handle" aria-hidden="true"></div>
+        <button type="button" role="menuitem" class="dp-ctx-item" data-person-ctx="rename" @click="runPersonCtxAction('rename')">
+          <Pencil :size="15" aria-hidden="true" />
+          <span>{{ t('rename') }}</span>
+        </button>
+        <button type="button" role="menuitem" class="dp-ctx-item" data-person-ctx="cover" @click="runPersonCtxAction('cover')">
+          <Eye :size="15" aria-hidden="true" />
+          <span>{{ t('galleryPeopleChangeCover') }}</span>
+        </button>
+        <button type="button" role="menuitem" class="dp-ctx-item" data-person-ctx="merge" @click="runPersonCtxAction('merge')">
+          <GitMerge :size="15" aria-hidden="true" />
+          <span>{{ t('galleryPeopleMerge') }}</span>
+        </button>
+        <button type="button" role="menuitem" class="dp-ctx-item" data-person-ctx="pin" @click="runPersonCtxAction('pin')">
+          <Pin :size="15" aria-hidden="true" />
+          <span>{{ personCtxMenu.person.pinned ? t('galleryPeopleUnpin') : t('galleryPeoplePin') }}</span>
+        </button>
+        <button
+          v-if="isCompactSheet && isPersonPage"
+          type="button"
+          role="menuitem"
+          class="dp-ctx-item"
+          data-person-ctx="aspect"
+          @click="runPersonCtxAction('aspect')"
+        >
+          <LayoutGrid v-if="prefs.galleryAspectMode.value === 'square'" :size="15" aria-hidden="true" />
+          <RectangleHorizontal v-else :size="15" aria-hidden="true" />
+          <span>{{ aspectToggleLabel }}</span>
+        </button>
+        <button v-if="showPeopleGrid" type="button" role="menuitem" class="dp-ctx-item" data-person-ctx="select" @click="runPersonCtxAction('select')">
+          <Check :size="15" aria-hidden="true" />
+          <span>{{ t('photosSelectPhoto') }}</span>
+        </button>
+        <div class="dp-ctx-sep"></div>
+        <button type="button" role="menuitem" class="dp-ctx-item dp-ctx-danger" data-person-ctx="hide" @click="runPersonCtxAction('hide')">
+          <EyeOff :size="15" aria-hidden="true" />
+          <span>{{ personCtxMenu.person.hidden ? t('galleryPeopleUnhide') : t('galleryPeopleHide') }}</span>
+        </button>
+      </div>
+    </Transition>
+
+    <!-- Person Action Modals (Merge with similarity hints / Cover picker / Dup rename) -->
+    <PersonActionModals
+      :mode="personModalMode"
+      :target-person="personModalTarget"
+      :all-people="allPeopleData"
+      :dup-target="dupMergeTarget"
+      :dup-source-id="dupMergeSourceId"
+      @close="closePersonModal"
+      @confirm-merge="onMergePeople"
+      @pick-cover="onPickPersonCover"
+    />
   </section>
 </template>
 
@@ -960,14 +1133,19 @@ import {
   Ellipsis,
   ExternalLink,
   Eye,
+  EyeOff,
   Folder,
   FolderInput,
   FolderOpen,
+  GitMerge,
   Heart,
   Info,
   LayoutGrid,
   LogOut,
+  Menu,
   PanelLeft,
+  Pencil,
+  Pin,
   Plus,
   RectangleHorizontal,
   Share2,
@@ -978,8 +1156,11 @@ import {
 import SpaceIcon from '../SpaceIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
-import { getCurrentUser, resourceFolders, type ResourceFolderSummary } from '../../api/client';
+import { API_BASE, getCurrentUser, resourceFolders, type ResourceFolderSummary } from '../../api/client';
+import { refusedNewSpaceText } from '../../composables/spaceAdd';
+import { hubRefusalMessage } from '../../api/hub-errors';
 import { downloadDriveFile, driveApi, resolveDownloadUrl } from '../../api/drive';
+import { isFacesEnabled } from '../../photos/facesFlag';
 import {
   isPhotosMock,
   isSearchUnavailable,
@@ -989,6 +1170,9 @@ import {
   type FeedItem,
   type FeedPeriod,
   type FeedSource,
+  type PeopleIndexingStatus,
+  type PeopleListSection,
+  type PersonSummary,
   type SortKey,
 } from '../../api/photos';
 import { spacesApi, type SpaceFeedItem } from '../../api/spaces';
@@ -1036,7 +1220,7 @@ import {
   type CachedYandexFolderEntry,
 } from '../../composables/useYandexMediaCache';
 import { useYandexMediaLibrary } from '../../composables/useYandexMediaLibrary';
-import ActiveFiltersStrip from '../dashboard/ActiveFiltersStrip.vue';
+import ActiveFiltersStrip, { type ActiveFilterChip } from '../dashboard/ActiveFiltersStrip.vue';
 import DashboardTrash from '../dashboard/DashboardTrash.vue';
 import FloatingMultiselectBar, { type FloatingMultiselectAlbum } from '../dashboard/FloatingMultiselectBar.vue';
 import WinterGarland from '../dashboard/WinterGarland.vue';
@@ -1044,6 +1228,7 @@ import ExplorerInlineSearch, {
   type InlineSearchAlbum,
   type InlineSearchFolder,
   type InlineSearchItem,
+  type InlineSearchPersonOption,
   type InlineSearchScopeMode,
   type InlineSearchTagOption,
   type InlineSearchTypeFilter,
@@ -1052,6 +1237,9 @@ import ExplorerInlineSearch, {
 import { cleanTagLabel, normalizeTagKey } from '../../dashboard/search-facets';
 import FolderPickerDialog, { type PickedFolder } from '../FolderPickerDialog.vue';
 import GalleryPeopleGrid, { type GalleryPerson } from './GalleryPeopleGrid.vue';
+import GalleryPersonHero from './GalleryPersonHero.vue';
+import PeopleFilterStrip from './PeopleFilterStrip.vue';
+import PersonActionModals, { type PersonModalMode } from './PersonActionModals.vue';
 import PhotoPanel from './PhotoPanel.vue';
 import PhotosFeed from './PhotosFeed.vue';
 import PhotosSearchGrid from './PhotosSearchGrid.vue';
@@ -1080,6 +1268,7 @@ const props = withDefaults(defineProps<{
   externalAlbumMembersCount?: number | null;
   externalFolderId?: string | null;
   externalYandexPath?: string | null;
+  externalPersonId?: string | null;
   yandexConnected?: boolean;
   folders?: readonly GalleryStorageFolder[];
   hideInternalTabs?: boolean;
@@ -1093,6 +1282,7 @@ const props = withDefaults(defineProps<{
   externalAlbumMembersCount: null,
   externalFolderId: null,
   externalYandexPath: null,
+  externalPersonId: null,
   yandexConnected: false,
   folders: undefined,
   hideInternalTabs: false,
@@ -1128,8 +1318,10 @@ const emit = defineEmits<{
   (e: 'share-album', id: string, startWith?: 'people'): void;
   (e: 'share-photos', ids: string[]): void;
   (e: 'select-album', albumId: string): void;
+  (e: 'select-person', personId: string): void;
   (e: 'select-yandex-path', path: string | null): void;
   (e: 'clear-album'): void;
+  (e: 'clear-person'): void;
   (e: 'open-trash'): void;
   (e: 'expand-sidebar'): void;
   (e: 'update:counts', counts: GallerySidebarCounts): void;
@@ -1383,14 +1575,18 @@ const albumHeroEl = ref<HTMLElement | null>(null);
 const albumUploadInputRef = ref<HTMLInputElement | null>(null);
 const albumHeroHeight = ref(136);
 const albumHeroScrollTop = ref(0);
-/** Where the top bar takes the open Space's buttons. */
+/** Where the top bar takes the open Space's or Person's buttons. */
 const spaceTopActions = ref<HTMLElement | null>(null);
-const showAlbumHero = computed(() => (
-  Boolean(effectiveAlbumId.value)
-  && !searchActive.value
-  && !showPeopleGrid.value
-  && props.activeSection !== 'trash'
-));
+const facesEnabled = isFacesEnabled();
+const selectedPeople = ref<string[]>([]);
+const peopleScope = ref<'all' | 'mine'>('all');
+const peopleShowHidden = ref(false);
+const peopleLoading = ref(false);
+const allPeopleData = ref<PersonSummary[]>([]);
+const peopleIndexing = ref<PeopleIndexingStatus | null>(null);
+const contextStripPeople = ref<PersonSummary[]>([]);
+const peopleMultiSelected = ref<Set<string>>(new Set());
+const peopleMultiSelectedList = computed(() => [...peopleMultiSelected.value]);
 
 // ----- a phone's «⋯» of an open Space: what the top bar has no room for -----
 const moreBtnEl = ref<HTMLButtonElement | null>(null);
@@ -2168,14 +2364,16 @@ const feedParams = computed(() => {
   // A Yandex folder is listed here, not by the hub, and is the user's own: no owners to group by.
   const skip = (key: SortKey) => (key === 'owner' && isYandexMode.value) || (key === 'album' && Boolean(effectiveAlbumId.value));
   const levels = base.levels.filter((key) => !skip(key));
+  const activePeopleIds = selectedPeople.value;
   return {
     ...base,
     filter,
-    sources,
-    shared: props.activeSection === 'mine' ? false : base.shared,
+    sources: activePeopleIds.length > 0 && facesEnabled ? (['qspace'] as FeedSource[]) : sources,
+    shared: props.activeSection === 'mine' || (props.activeSection === 'people' && peopleScope.value === 'mine') ? false : base.shared,
     sort: base.sort.filter((s) => !skip(s.key)),
     levels: levels.length > 0 ? levels : (['date'] as SortKey[]),
     ...(effectiveAlbumId.value ? { albumId: effectiveAlbumId.value } : {}),
+    ...(activePeopleIds.length > 0 && facesEnabled ? { personIds: [...activePeopleIds] } : {}),
   };
 });
 
@@ -2193,6 +2391,38 @@ const searchCursor = ref<string | null>(null);
 const searchLoading = ref(false);
 const searchError = ref<SearchError>('');
 const searchActive = computed(() => searchQuery.value !== '');
+const showPeopleGrid = computed(
+  () =>
+    props.activeSection === 'people'
+    && selectedPeople.value.length === 0
+    && !effectiveAlbumId.value
+    && !props.externalFolderId
+    && !isYandexMode.value
+    && !searchActive.value,
+);
+const isPersonPage = computed(() => (
+  props.activeSection === 'people'
+  && selectedPeople.value.length > 0
+  && !effectiveAlbumId.value
+  && !props.externalFolderId
+  && !isYandexMode.value
+));
+const showPeopleStrip = computed(() => (
+  facesEnabled
+  && !searchActive.value
+  && !showPeopleGrid.value
+  && !isPersonPage.value
+  && props.activeSection !== 'trash'
+  && props.activeSection !== 'videos'
+  && !isYandexMode.value
+  && contextStripPeople.value.length > 0
+));
+const showAlbumHero = computed(() => (
+  !searchActive.value
+  && !showPeopleGrid.value
+  && props.activeSection !== 'trash'
+  && (Boolean(effectiveAlbumId.value) || isPersonPage.value || showPeopleStrip.value)
+));
 const mobileSearchExpanded = ref(false);
 const { canGoBack, goBack } = useAppBack();
 const isMobileTopbar = useMediaQuery(LAYOUT.dashboardDrawer);
@@ -2220,9 +2450,33 @@ const galleryStripTypes = computed<string[]>(() =>
 const galleryStripFavorites = computed<boolean>(() =>
   props.activeSection === 'favorites' && (searchActive.value || galleryStripTypes.value.length > 0 || searchSelectedTags.value.length > 0),
 );
+const galleryStripChips = computed<ActiveFilterChip[]>(() => {
+  if (showPeopleGrid.value || isPersonPage.value || showPeopleStrip.value || !facesEnabled) return [];
+  const byId = new Map<string, PersonSummary>([
+    ...allPeopleData.value.map((p): [string, PersonSummary] => [p.id, p]),
+    ...contextStripPeople.value.map((p): [string, PersonSummary] => [p.id, p]),
+  ]);
+  return selectedPeople.value.map((pid) => {
+    const p = byId.get(pid);
+    const rawThumb = p?.thumbUrl;
+    const avatarUrl = rawThumb
+      ? rawThumb.startsWith('data:') || rawThumb.startsWith('blob:') || rawThumb.startsWith('http')
+        ? rawThumb
+        : resolveDownloadUrl(rawThumb, API_BASE)
+      : null;
+    return {
+      id: pid,
+      kind: 'person',
+      label: p?.name.trim() || t('galleryPeopleUnnamed'),
+      avatarUrl,
+    };
+  });
+});
+
 const hasActiveFiltersStrip = computed<boolean>(() => (
   galleryStripTypes.value.length > 0
   || searchSelectedTags.value.length > 0
+  || galleryStripChips.value.length > 0
   || galleryStripFavorites.value
   || (Boolean(scopeLabel.value) && (searchActive.value || searchScopeMode.value === 'global'))
   || searchActive.value
@@ -2290,9 +2544,15 @@ function onGalleryStripRemoveScope(): void {
 function onGalleryStripRemoveFavorites(): void {
   searchScopeMode.value = 'global';
 }
+function onGalleryStripRemoveChip(chip: ActiveFilterChip): void {
+  if (chip.kind === 'person') {
+    selectedPeople.value = selectedPeople.value.filter((id) => id !== chip.id);
+  }
+}
 function onGalleryStripResetAll(): void {
   searchTypeFilter.value = 'all';
   searchSelectedTags.value = [];
+  if (!isPersonPage.value) selectedPeople.value = [];
   searchScopeMode.value = 'current';
   clearSearch();
 }
@@ -2559,6 +2819,8 @@ async function runSearch(q: string, more = false): Promise<void> {
     shared: props.activeSection === 'mine' ? false : view.state.value.shared,
     cursor: more ? searchCursor.value : null,
     limit: SEARCH_PAGE,
+    ...(selectedPeople.value.length > 0 && facesEnabled ? { personIds: [...selectedPeople.value] } : {}),
+    ...(effectiveAlbumId.value && searchScopeMode.value === 'current' ? { albumId: effectiveAlbumId.value } : {}),
   });
 
   try {
@@ -2706,7 +2968,6 @@ watch(searchScopeMode, () => {
 });
 
 // ----- people & sections -----
-const selectedPeople = ref<string[]>([]);
 
 watch(
   [isFavoritesSection, isYandexAvailable, () => favoriteYandexPaths.value.join('\0')],
@@ -2742,16 +3003,6 @@ watch(
   { immediate: true },
 );
 
-const showPeopleGrid = computed(
-  () =>
-    props.activeSection === 'people'
-    && selectedPeople.value.length === 0
-    && !effectiveAlbumId.value
-    && !props.externalFolderId
-    && !isYandexMode.value
-    && !searchActive.value,
-);
-
 // «Недавние» is the newest 24; the hub's owner groups would give the first owner's 24 instead,
 // so under «Владелец» the newest are read here and grouped by the feed.
 const recentByOwner = computed(() => (
@@ -2772,17 +3023,348 @@ function onExternalRefresh(): void {
   if (recentByOwner.value && !recentOwner.loading.value) void recentOwner.reload();
 }
 
-// Face recognition is not available yet (T-039): people only come from explicit props.
-const derivedPeople = computed<GalleryPerson[]>(() => (props.people ? [...props.people] : []));
+// ----- T-039 People (1Б + 2А + 3А + PeopleFilterStrip) -----
+const peopleGridRef = ref<{ startRenameById: (id: string) => void } | null>(null);
+const personHeroRef = ref<{ startRename: () => void } | null>(null);
+
+const personCtxMenu = ref<{ person: GalleryPerson; x: number; y: number } | null>(null);
+const personCtxMenuEl = ref<HTMLElement | null>(null);
+
+watch(
+  () => Boolean(personCtxMenu.value),
+  (open, _prev, onCleanup) => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (personCtxMenuEl.value?.contains(target) || target.closest?.('[data-testid="hero-more"]'))) return;
+      personCtxMenu.value = null;
+    };
+    const onKeydown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      personCtxMenu.value = null;
+    };
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && personCtxMenuEl.value?.contains(e.target)) return;
+      personCtxMenu.value = null;
+    };
+    const onBlur = () => {
+      personCtxMenu.value = null;
+    };
+    const offBack = registerBackHandler(() => {
+      personCtxMenu.value = null;
+      return true;
+    });
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeydown, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('blur', onBlur);
+    onCleanup(() => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeydown, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('blur', onBlur);
+      offBack();
+    });
+  },
+);
+const personModalMode = ref<PersonModalMode>(null);
+const personModalTarget = ref<PersonSummary | null>(null);
+const dupMergeTarget = ref<PersonSummary | null>(null);
+const dupMergeSourceId = ref('');
+
+let peopleLoadSeq = 0;
+async function loadAllPeople(): Promise<void> {
+  if (!facesEnabled) return;
+  const seq = ++peopleLoadSeq;
+  peopleLoading.value = true;
+  try {
+    const res = await photosApi.listPeople({ scope: peopleScope.value, includeHidden: true });
+    if (seq !== peopleLoadSeq) return;
+    allPeopleData.value = res.people ?? [];
+    peopleIndexing.value = res.indexing ?? null;
+    const liveIds = new Set(allPeopleData.value.map((p) => p.id));
+    selectedPeople.value = selectedPeople.value.filter((id) => liveIds.has(id));
+    const visibleCount = allPeopleData.value.filter((p) => !p.hidden).length;
+    if (lastSidebarCounts.people !== visibleCount) {
+      lastSidebarCounts = { ...lastSidebarCounts, people: visibleCount };
+      emit('update:counts', { ...lastSidebarCounts });
+    }
+  } catch {
+    if (seq === peopleLoadSeq) allPeopleData.value = [];
+  } finally {
+    if (seq === peopleLoadSeq) peopleLoading.value = false;
+  }
+}
+
+const VALID_STRIP_SECTIONS: ReadonlySet<string> = new Set<PeopleListSection>([
+  'library',
+  'photos',
+  'favorites',
+  'mine',
+  'recent',
+]);
+
+let stripPeopleSeq = 0;
+async function loadContextStripPeople(): Promise<void> {
+  if (!facesEnabled || showPeopleGrid.value || isPersonPage.value || props.activeSection === 'trash' || props.activeSection === 'videos' || isYandexMode.value) {
+    contextStripPeople.value = [];
+    return;
+  }
+  const seq = ++stripPeopleSeq;
+  try {
+    const folderId = props.externalFolderId && props.externalFolderId !== 'root' ? props.externalFolderId : null;
+    const section = effectiveAlbumId.value || folderId
+      ? null
+      : (VALID_STRIP_SECTIONS.has(props.activeSection) ? (props.activeSection as PeopleListSection) : null);
+    const res = await photosApi.listPeople({
+      scope: props.activeSection === 'mine' ? 'mine' : 'all',
+      spaceId: effectiveAlbumId.value,
+      folderId,
+      section,
+    });
+    if (seq !== stripPeopleSeq) return;
+    contextStripPeople.value = (res.people ?? []).filter((p) => !p.hidden && p.count > 0);
+  } catch {
+    if (seq === stripPeopleSeq) contextStripPeople.value = [];
+  }
+}
+
+function reloadPeopleLists(): void {
+  void loadAllPeople();
+  void loadContextStripPeople();
+}
+
+watch([peopleScope], () => {
+  void loadAllPeople();
+}, { immediate: true });
+
+watch(
+  [() => props.activeSection, effectiveAlbumId, () => props.externalFolderId, isYandexMode, isPersonPage],
+  () => {
+    void loadContextStripPeople();
+  },
+  { immediate: true },
+);
+
+watch(
+  () => props.externalPersonId,
+  (pid, prevPid) => {
+    if (pid) selectedPeople.value = [pid];
+    else if (prevPid) selectedPeople.value = [];
+  },
+  { immediate: true },
+);
+
+const derivedPeople = computed<GalleryPerson[]>(() => {
+  if (props.people) return [...props.people];
+  return allPeopleData.value.filter((p) => !p.hidden);
+});
 
 const resolvedPeople = computed(() => derivedPeople.value);
-const selectedPeopleLabels = computed(() => {
-  const byId = new Map(resolvedPeople.value.map((p) => [p.id, p.name]));
-  return selectedPeople.value.map((id) => byId.get(id) ?? id);
+
+const peopleHiddenCount = computed(() => allPeopleData.value.filter((p) => p.hidden).length);
+
+const filteredPeopleGridList = computed<GalleryPerson[]>(() => {
+  const base = peopleShowHidden.value
+    ? allPeopleData.value.filter((p) => p.hidden)
+    : allPeopleData.value.filter((p) => !p.hidden);
+  const q = query.value.trim().toLowerCase();
+  if (!q) return base;
+  return base.filter((p) => (p.name || t('galleryPeopleUnnamed')).toLowerCase().includes(q));
+});
+
+const searchPeopleOptions = computed<InlineSearchPersonOption[]>(() => {
+  const src = contextStripPeople.value.length > 0 ? contextStripPeople.value : allPeopleData.value.filter((p) => !p.hidden);
+  return src.map((p) => ({
+    id: p.id,
+    name: p.name,
+    count: p.count,
+    thumbUrl: p.thumbUrl,
+  }));
+});
+
+const selectedPeopleSummaries = computed<PersonSummary[]>(() => {
+  const byId = new Map(allPeopleData.value.map((p) => [p.id, p]));
+  return selectedPeople.value
+    .map((id) => byId.get(id))
+    .filter((x): x is PersonSummary => Boolean(x));
 });
 
 function onSelectPeople(ids: string[]): void {
+  peopleMultiSelected.value = new Set();
   selectedPeople.value = ids;
+  if (props.activeSection === 'people' && ids.length === 1 && ids[0]) {
+    emit('select-person', ids[0]);
+  }
+}
+
+function clearPeopleSelection(): void {
+  selectedPeople.value = [];
+  emit('clear-person');
+}
+
+function toggleFilterPerson(personId: string): void {
+  if (selectedPeople.value.includes(personId)) {
+    selectedPeople.value = selectedPeople.value.filter((id) => id !== personId);
+  } else {
+    selectedPeople.value = [...selectedPeople.value, personId];
+  }
+}
+
+function onTogglePeopleMultiSelect(personId: string): void {
+  const next = new Set(peopleMultiSelected.value);
+  if (next.has(personId)) next.delete(personId);
+  else next.add(personId);
+  peopleMultiSelected.value = next;
+}
+
+function clearPeopleMultiSelect(): void {
+  peopleMultiSelected.value = new Set();
+}
+
+function onResetPeopleGridFilters(): void {
+  peopleScope.value = 'all';
+  peopleShowHidden.value = false;
+  query.value = '';
+}
+
+async function onRenamePerson(personId: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (trimmed) {
+    const dup = allPeopleData.value.find(
+      (p) => p.id !== personId && p.name.trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (dup) {
+      dupMergeTarget.value = dup;
+      dupMergeSourceId.value = personId;
+      personModalTarget.value = dup;
+      personModalMode.value = 'confirm-dup-merge';
+      return;
+    }
+  }
+  try {
+    await photosApi.updatePerson(personId, { name: trimmed });
+    reloadPeopleLists();
+  } catch {
+    toast.show(t('photosSearchError'), 'error');
+  }
+}
+
+async function onMergePeople(targetId: string, sourceIds: string[]): Promise<void> {
+  const cleanSources = sourceIds.filter((id) => id !== targetId);
+  if (cleanSources.length === 0) return;
+  try {
+    const res = await photosApi.mergePeople(targetId, cleanSources);
+    personModalMode.value = null;
+    peopleMultiSelected.value = new Set();
+    const removed = new Set(cleanSources);
+    selectedPeople.value = selectedPeople.value
+      .map((id) => (removed.has(id) ? targetId : id))
+      .filter((id, idx, arr) => arr.indexOf(id) === idx);
+    toast.show(
+      t('galleryPeopleMergedToast').replace('{name}', res.person.name || t('galleryPeopleUnnamed')),
+      'success',
+    );
+    reloadPeopleLists();
+    feedRef.value?.refresh?.();
+  } catch {
+    toast.show(t('photosSearchError'), 'error');
+  }
+}
+
+function onMergeSelectedPeople(): void {
+  const ids = peopleMultiSelectedList.value;
+  if (ids.length < 2) return;
+  const targetId = ids.find((id) => allPeopleData.value.find((p) => p.id === id)?.name.trim()) ?? ids[0]!;
+  void onMergePeople(targetId, ids);
+}
+
+async function onHideSelectedPeople(): Promise<void> {
+  const ids = [...peopleMultiSelectedList.value];
+  clearPeopleMultiSelect();
+  await Promise.allSettled(ids.map((id) => photosApi.updatePerson(id, { hidden: true })));
+  reloadPeopleLists();
+}
+
+function openMergeModal(personId: string): void {
+  personModalTarget.value = allPeopleData.value.find((p) => p.id === personId) ?? null;
+  personModalMode.value = 'merge';
+}
+function openCoverModal(personId: string): void {
+  personModalTarget.value = allPeopleData.value.find((p) => p.id === personId) ?? null;
+  personModalMode.value = 'cover';
+}
+function closePersonModal(): void {
+  personModalMode.value = null;
+  personModalTarget.value = null;
+}
+
+async function onPickPersonCover(personId: string, faceId: string): Promise<void> {
+  try {
+    await photosApi.updatePerson(personId, { coverFaceId: faceId });
+    closePersonModal();
+    toast.show(t('galleryPeopleChangeCover'), 'success');
+    reloadPeopleLists();
+  } catch {
+    toast.show(t('photosSearchError'), 'error');
+  }
+}
+
+function onPersonContextMenu(event: MouseEvent, person: GalleryPerson): void {
+  if (event.type === 'click' && personCtxMenu.value) {
+    personCtxMenu.value = null;
+    return;
+  }
+  const menuW = 236;
+  const menuH = 260;
+  const trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+  if (event.type === 'click' && trigger) {
+    const rect = trigger.getBoundingClientRect();
+    const x = Math.max(10, Math.min(window.innerWidth - menuW - 10, Math.round(rect.right - menuW)));
+    const y = Math.max(54, Math.min(window.innerHeight - menuH - 10, Math.round(rect.bottom + 6)));
+    personCtxMenu.value = { person, x, y };
+    return;
+  }
+  const x = Math.max(10, Math.min(window.innerWidth - menuW - 10, event.clientX));
+  const y = Math.max(54, Math.min(window.innerHeight - menuH - 10, event.clientY));
+  personCtxMenu.value = { person, x, y };
+}
+
+async function runPersonCtxAction(act: 'rename' | 'cover' | 'merge' | 'pin' | 'aspect' | 'select' | 'hide'): Promise<void> {
+  const entry = personCtxMenu.value;
+  personCtxMenu.value = null;
+  if (!entry) return;
+  const p = entry.person;
+  if (act === 'rename') {
+    if (isPersonPage.value) personHeroRef.value?.startRename();
+    else peopleGridRef.value?.startRenameById(p.id);
+  } else if (act === 'cover') {
+    openCoverModal(p.id);
+  } else if (act === 'merge') {
+    openMergeModal(p.id);
+  } else if (act === 'pin') {
+    await photosApi.updatePerson(p.id, { pinned: !p.pinned });
+    reloadPeopleLists();
+  } else if (act === 'aspect') {
+    prefs.toggleGalleryAspectMode();
+  } else if (act === 'select') {
+    onTogglePeopleMultiSelect(p.id);
+  } else if (act === 'hide') {
+    await photosApi.updatePerson(p.id, { hidden: !p.hidden });
+    if (!p.hidden && selectedPeople.value.includes(p.id)) {
+      clearPeopleSelection();
+    }
+    reloadPeopleLists();
+  }
+}
+
+function onOpenPersonFromPanel(personId: string): void {
+  panelOpen.value = false;
+  viewer.value = null;
+  selectedPeople.value = [personId];
+  emit('select-person', personId);
 }
 
 watch(
@@ -2793,7 +3375,7 @@ watch(
     prefs.setHeadroomHidden(false);
     clearSearch();
     clearSelection();
-    selectedPeople.value = [];
+    selectedPeople.value = sec === 'people' && props.externalPersonId ? [props.externalPersonId] : [];
     if (sec === 'trash') {
       focusedId.value = null;
       focusedItemCache.value = null;
@@ -2808,11 +3390,14 @@ watch(
 
 watch(
   () => effectiveAlbumId.value,
-  (id) => {
+  (id, prev) => {
     searchScopeMode.value = 'current';
     prefs.setHeadroomHidden(false);
     clearSearch();
     clearSelection();
+    if (prev !== undefined && id !== prev && props.activeSection !== 'people') {
+      selectedPeople.value = [];
+    }
     if (!preserveFocusForShowFolder) {
       focusedId.value = null;
       focusedItemCache.value = null;
@@ -2836,11 +3421,14 @@ watch(
 
 watch(
   () => props.externalFolderId,
-  (id) => {
+  (id, prev) => {
     searchScopeMode.value = 'current';
     prefs.setHeadroomHidden(false);
     clearSearch();
     clearSelection();
+    if (prev !== undefined && id !== prev && props.activeSection !== 'people') {
+      selectedPeople.value = [];
+    }
     if (!preserveFocusForShowFolder) {
       focusedId.value = null;
       focusedItemCache.value = null;
@@ -2861,11 +3449,14 @@ watch(
 
 watch(
   () => props.externalYandexPath,
-  (path) => {
+  (path, prev) => {
     searchScopeMode.value = 'current';
     prefs.setHeadroomHidden(false);
     clearSearch();
     clearSelection();
+    if (prev !== undefined && path !== prev && props.activeSection !== 'people') {
+      selectedPeople.value = [];
+    }
     viewer.value = null;
     if (!preserveFocusForShowFolder) {
       focusedId.value = null;
@@ -3720,8 +4311,8 @@ async function ctxAddToAlbum(albId: string): Promise<void> {
     feedRef.value?.refreshAlbums?.();
     if (!isYandexMode.value) void feedRef.value?.refresh();
     panelEpoch.value++;
-  } catch {
-    toast.show(t('photosAlbumAddFailedToast'), 'error');
+  } catch (err) {
+    toast.show(hubRefusalMessage(err) ?? t('photosAlbumAddFailedToast'), 'error');
   }
 }
 
@@ -3736,8 +4327,10 @@ async function createAlbumAndAddMixedIds(ids: string[]): Promise<void> {
     })
   )?.trim();
   if (!name) return;
+  let created = false;
   try {
     const { id: albId } = await createGalleryAlbum(name);
+    created = true;
     const added = await addMixedItemsToAlbum(albId, ids);
     if (added <= 0) {
       toast.show(fmt('photosAlreadyInAlbumToast', { album: name }), 'info');
@@ -3750,8 +4343,8 @@ async function createAlbumAndAddMixedIds(ids: string[]): Promise<void> {
     feedRef.value?.refreshAlbums?.();
     if (!isYandexMode.value) void feedRef.value?.refresh();
     panelEpoch.value++;
-  } catch {
-    toast.show(t('photosAlbumAddFailedToast'), 'error');
+  } catch (err) {
+    toast.show((created ? refusedNewSpaceText(err, t) : null) ?? hubRefusalMessage(err) ?? t('photosAlbumAddFailedToast'), 'error');
   }
 }
 
@@ -4889,7 +5482,7 @@ function openPhotoById(fileId: string): boolean {
   return true;
 }
 
-defineExpose({ addToSpace, focusFile, openPhotoById, focusSearch, getActiveFocusTransfer, refresh });
+defineExpose({ addToSpace, focusFile, openPhotoById, focusSearch, getActiveFocusTransfer, refresh, clearPeopleSelection });
 
 function closePanel(restoreFocus = true): void {
   const id = panelId.value;
@@ -5026,7 +5619,7 @@ function syncAlbumHeroObservers(): void {
   }
 }
 
-watch([showAlbumHero, effectiveAlbumId, () => recentByOwner.value], () => {
+watch([showAlbumHero, showPeopleStrip, isPersonPage, effectiveAlbumId, () => recentByOwner.value, () => contextStripPeople.value.length], () => {
   void nextTick(syncAlbumHeroObservers);
 }, { immediate: true });
 
@@ -5615,6 +6208,65 @@ onBeforeUnmount(() => {
   padding-top: var(--dp-top-h, 50px);
 }
 
+.dp-people-fmb {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: var(--z-floating-dock, 340);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-glass-border);
+  background: var(--ui-glass-tint, transparent), var(--ui-surface-solid);
+  box-shadow: var(--ui-glass-surface-shadow);
+  backdrop-filter: blur(20px) saturate(1.25);
+  -webkit-backdrop-filter: blur(20px) saturate(1.25);
+  max-width: calc(100vw - 24px);
+}
+.dp-people-fmb-count {
+  padding: 0 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--ui-text);
+}
+.dp-people-fmb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-glass-border);
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dp-people-fmb-btn.is-accent {
+  background: var(--ui-glass-accent-bg);
+  border-color: var(--ui-glass-accent-border);
+  color: var(--ui-glass-accent-text);
+}
+.dp-people-fmb-close {
+  width: 34px;
+  height: 34px;
+}
+@media (max-width: 768px) {
+  .dp-people-fmb {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  }
+  .dp-people-fmb-btn {
+    min-height: 44px;
+  }
+}
+
 .dp-note {
   margin: 0;
   padding: calc(var(--dp-top-h, 50px) + 24px) 20px 24px;
@@ -6124,7 +6776,7 @@ onBeforeUnmount(() => {
   left: 50%;
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  z-index: 420;
+  z-index: var(--z-floating-dock, 340);
   display: inline-flex;
   align-items: center;
   gap: 8px;

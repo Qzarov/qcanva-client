@@ -26,7 +26,8 @@ import type { LocalNodeProgress } from '../desktop/types';
 import { localLink, type LocalLink } from '../desktop/localLink';
 import { useLocalNode } from '../desktop/useLocalNode';
 import { isLoggedOutDevice, syncStateKey } from '../utils/deviceStatus';
-import { HUB_PLACE_ID, buildMatrix, canRelease, isCountingPlace, rowTarget, type StorageRow } from './model';
+import { HUB_PLACE_ID, buildMatrix, canRelease, hubFeatures, isCountingPlace, rowTarget, type HubFeatures, type StorageRow } from './model';
+import { readYandexMounts, type YandexMounts } from './yandexFolders';
 import { applyBodyToPolicy, applyTargetMode, effectiveTargetMode } from './policy';
 
 const DEVICES_POLL_MS = 10_000;
@@ -95,9 +96,14 @@ export interface StoragePlace {
 }
 
 export interface StorageQuota {
-  usedBytes: number;
+  /** Bytes that count against the limit: on Q Hub with the bytes quota on, as before on an old hub. */
+  hubBytes: number;
   limitBytes: number;
+  /** P5b: from spec 6.6; hub side pending (Task 11). Bytes on all devices; null when the hub does not report it. */
+  totalBytes: number | null;
   planName: string;
+  /** The hub counts the quota by its own bytes (`features.bytesQuota`): the label says «на Q Hub». */
+  onHub: boolean;
 }
 
 export interface SetModeOptions {
@@ -111,7 +117,7 @@ export interface SetModeResult {
 export interface UseStorageControlReturn {
   rows: ComputedRef<StorageRow[]>;
   places: ComputedRef<StoragePlace[]>;
-  quota: Ref<StorageQuota | null>;
+  quota: Readonly<Ref<StorageQuota | null>>;
   loading: Ref<boolean>;
   error: Ref<string | null>;
   setMode: (
@@ -121,6 +127,12 @@ export interface UseStorageControlReturn {
     options?: SetModeOptions,
   ) => Promise<SetModeResult>;
   refresh: () => Promise<void>;
+  /** Hub features from the storage map; every one is off on an older hub. Optional so older fakes of this hook stay valid. */
+  features?: ComputedRef<HubFeatures>;
+  /** The hub left the deeper folders out of the map. */
+  foldersTruncated?: ComputedRef<boolean>;
+  /** The name of a listed device that is not a place (signed out); undefined when it is in no list. */
+  deviceName?: (id: string) => string | undefined;
 }
 
 interface PendingModeEntry {
@@ -135,10 +147,18 @@ interface PendingModeEntry {
 const isPageVisible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
 const errorMessage = (err: unknown) => (err instanceof Error && err.message ? err.message : String(err ?? 'Unknown error'));
 
-function extractQuota(info: UserPlanInfo | null): StorageQuota | null {
+export function extractQuota(info: UserPlanInfo | null): StorageQuota | null {
   const limit = info?.plan?.maxStorageBytes;
   if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) return null;
-  return { usedBytes: info?.usage?.storageBytes ?? 0, limitBytes: limit, planName: info!.plan!.name };
+  // P5b: from spec 6.6; hub side pending (Task 11)
+  const total = info?.usage?.totalBytes;
+  return {
+    hubBytes: info?.usage?.storageBytes ?? 0,
+    limitBytes: limit,
+    totalBytes: typeof total === 'number' && Number.isFinite(total) && total >= 0 ? total : null,
+    planName: info!.plan!.name,
+    onHub: false, // set from features.bytesQuota by the hook's `quota`
+  };
 }
 
 function createStorageControlRuntime() {
@@ -190,6 +210,8 @@ function createStorageControlRuntime() {
   const deviceQueues = new Map<string, Promise<unknown>>();
   const pendingModeByKey = new Map<string, PendingModeEntry>();
   const releasingCounts = new Map<string, number>();
+
+  const yandexRef = shallowRef<YandexMounts | null>(null);
 
   let prevRows: StorageRow[] = [];
 
@@ -300,6 +322,8 @@ function createStorageControlRuntime() {
       onlineOverrides: localOnlineOverride.value,
       now: nowRef.value,
       prevRows,
+      yandexFolderIds: yandexRef.value?.ids ?? null,
+      yandexReadOnlyIds: yandexRef.value?.readOnly ?? null,
     });
     prevRows = next;
     return next;
@@ -335,6 +359,7 @@ function createStorageControlRuntime() {
     prevRows = [];
 
     devicesRef.value = [];
+    yandexRef.value = null;
     storageMapRef.value = null;
     safetyFoldersRef.value = null;
     policiesRef.value = {};
@@ -536,6 +561,8 @@ function createStorageControlRuntime() {
       failedPolicyIds: failed,
       releasingKeys: releasingKeysRef.value,
       now: Date.now(),
+      yandexFolderIds: yandexRef.value?.ids ?? null,
+      yandexReadOnlyIds: yandexRef.value?.readOnly ?? null,
     });
   }
 
@@ -619,6 +646,7 @@ function createStorageControlRuntime() {
     const myEpoch = accountEpoch;
     lastSlowRefreshAt = Date.now();
     if (isInitial) loadingRef.value = true;
+    void readYandexMounts().then((mounts) => { if (myEpoch === accountEpoch) yandexRef.value = mounts; });
     try {
       await Promise.all([
         refreshDevicesAndPolicies(true, myEpoch),
@@ -943,11 +971,14 @@ function createStorageControlRuntime() {
     api: {
       rows,
       places,
-      quota: quotaRef,
+      quota: computed(() => (quotaRef.value ? { ...quotaRef.value, onHub: hubFeatures(storageMapRef.value).bytesQuota } : null)),
       loading: loadingRef,
       error: errorRef,
       setMode,
       refresh: () => runFullRefresh(false),
+      features: computed(() => hubFeatures(storageMapRef.value)),
+      deviceName: (id: string) => devicesRef.value.find((d) => d.id === id)?.name,
+      foldersTruncated: computed(() => storageMapRef.value?.foldersTruncated === true),
     } satisfies UseStorageControlReturn,
     start,
     stop,

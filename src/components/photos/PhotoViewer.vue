@@ -559,9 +559,12 @@
         :item="item"
         :can-favorite="canFavorite"
         hide-open-folder
+        inside-viewer
         @close="closeSideInfo"
         @changed="emit('panel-changed', $event)"
         @select-tag="emit('select-tag', $event)"
+        @open-person="onPanelOpenPerson"
+        @faces-changed="emit('faces-changed')"
       />
     </aside>
   </div>
@@ -611,6 +614,7 @@ import {
 } from '@lucide/vue';
 import SpaceIcon from '../SpaceIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { hubRefusalMessage } from '../../api/hub-errors';
 import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withInlineParam } from '../../api/drive';
 import { isPhotosMock, renditionUrl, type Album } from '../../api/photos';
 import { spacesApi } from '../../api/spaces';
@@ -625,6 +629,7 @@ import {
   isBrowserDecodableImage,
 } from '../../composables/useLocalImagePreviewCache';
 import { useSpaces } from '../../composables/useSpaces';
+import { emptySpaceKeeper, refusedNewSpaceText, type NewSpace } from '../../composables/spaceAdd';
 import { useToast } from '../../composables/useToast';
 import PhotoPanel from './PhotoPanel.vue';
 import {
@@ -670,6 +675,8 @@ const emit = defineEmits<{
   (e: 'albums-changed', change: { fileId: string; albumIds: string[] }): void;
   (e: 'panel-changed', change: { fileId: string; favorite?: boolean; albumIds?: string[] }): void;
   (e: 'select-tag', tag: string): void;
+  (e: 'open-person', personId: string): void;
+  (e: 'faces-changed'): void;
   (e: 'transfer-to-qspace', item: ViewerMediaItem): void;
 }>();
 
@@ -1038,6 +1045,9 @@ const albumMenuLoading = ref(false);
 const albumMenuBusyId = ref<string | null>(null);
 const albumMenuList = ref<Album[]>([]);
 const creatingNewAlbum = ref(false);
+// A refused add keeps the input open: its next submit fills the same Space.
+const newSpaces = emptySpaceKeeper((name) => createGalleryAlbum(name));
+watch(creatingNewAlbum, (open) => { if (!open) newSpaces.drop(); });
 const newAlbumName = ref('');
 const albumMenuCreating = ref(false);
 const currentAlbumIds = ref<string[]>([...(props.item.albumIds ?? [])]);
@@ -1129,7 +1139,7 @@ async function toggleViewerAlbum(albumId: string): Promise<void> {
     currentAlbumIds.value = wasMember
       ? (currentAlbumIds.value.includes(albumId) ? currentAlbumIds.value : [...currentAlbumIds.value, albumId])
       : currentAlbumIds.value.filter((id) => id !== albumId);
-    toast.show(t(wasMember ? albumRemoveErrorKey(err) : 'photosAlbumAddFailedToast'), 'error');
+    toast.show(hubRefusalMessage(err) ?? t(wasMember ? albumRemoveErrorKey(err) : 'photosAlbumAddFailedToast'), 'error');
   } finally {
     if (albumMenuBusyId.value === albumId) albumMenuBusyId.value = null;
     void nextTick(() => {
@@ -1164,14 +1174,17 @@ async function submitNewViewerAlbum(): Promise<void> {
   albumMenuCreating.value = true;
   const item = props.item;
   const fileId = item.fileId;
+  let space: NewSpace | null = null;
   try {
-    const { id } = await createGalleryAlbum(name);
+    space = await newSpaces.open(name);
+    const { id } = space;
     const yPath = viewerYandexPath(item);
     if (yPath) {
       await spacesApi.addItems(id, { yandexPaths: [yPath] });
     } else {
       await addGalleryAlbumItems(id, [fileId]);
     }
+    space.filled();
     const nextIds = currentAlbumIds.value.includes(id) ? currentAlbumIds.value : [...currentAlbumIds.value, id];
     currentAlbumIds.value = nextIds;
     creatingNewAlbum.value = false;
@@ -1186,7 +1199,10 @@ async function submitNewViewerAlbum(): Promise<void> {
     }
     emit('albums-changed', { fileId, albumIds: nextIds });
     emit('panel-changed', { fileId, albumIds: nextIds });
-  } catch {
+  } catch (err) {
+    space?.failed(err);
+    const refusal = (space ? refusedNewSpaceText(err, t) : null) ?? hubRefusalMessage(err);
+    if (refusal) toast.show(refusal, 'error');
     // Keep input open so user can retry or cancel
   } finally {
     albumMenuCreating.value = false;
@@ -2490,6 +2506,12 @@ function closeSideInfo(): void {
   void nextTick(() => {
     if (!rootEl.value?.contains(document.activeElement)) rootEl.value?.focus();
   });
+}
+
+function onPanelOpenPerson(personId: string): void {
+  sideInfoOpen.value = false;
+  emit('open-person', personId);
+  emit('close');
 }
 
 function toggleSideInfo(): void {

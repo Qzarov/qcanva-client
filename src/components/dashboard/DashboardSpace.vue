@@ -67,6 +67,16 @@
     </div>
 
     <div class="folder-manager-body" @contextmenu="onBodyContextMenu">
+      <PeopleFilterStrip
+        v-if="space && facesEnabled && spaceFacePeople.length > 0"
+        :people="spaceFacePeople"
+        :selected-ids="selectedFacePersonIds"
+        :show-clear="true"
+        :flush="true"
+        @toggle="toggleFacePerson"
+        @clear="clearFacePeople"
+      />
+
       <nav
         v-if="space && (inQspaceFolder || inYandexFolder)"
         class="space-breadcrumbs"
@@ -488,7 +498,9 @@ import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceFeedType, t
 import SpaceFilterDialog from './SpaceFilterDialog.vue';
 
 import { downloadDriveFile, driveApi, getFileExtension, resolveDownloadUrl, withInlineParam } from '../../api/drive';
-import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
+import { invalidateRenditionToken, photosApi, renditionUrl, type PersonSummary } from '../../api/photos';
+import { isFacesEnabled } from '../../photos/facesFlag';
+import PeopleFilterStrip from '../photos/PeopleFilterStrip.vue';
 import { downloadYandexLink, yandexParentPath } from '../../api/yandexDisk';
 import { confirmDialog, promptDialog } from '../../composables/appDialog';
 import { registerBackHandler } from '../../composables/useBackHandler';
@@ -500,6 +512,7 @@ import { useFolderCovers } from '../../composables/useFolderCovers';
 import { learnSpaceSources } from '../../dashboard/space-sources';
 import { allFolderItems, allSpaceItems, mapDriveItemToSpaceFeedItem, useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
 import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
+import { addInSteps, spaceAddPartialText, spaceAddReason, spaceCreatedEmptyText, type SpaceAddStep } from '../../composables/spaceAdd';
 import { useI18n } from '../../composables/useI18n';
 import {
   compareSpaceFeed,
@@ -911,10 +924,70 @@ const visibleFolders = computed<SpaceFolderEntry[]>(() => {
 const rootSourceIds = computed(() => new Set((space.value?.sources ?? []).map((s) => s.id)));
 
 // ----- filtering: the search bar's facets, on top of what the server and the query leave
+const facesEnabled = isFacesEnabled();
+const spaceFacePeople = ref<PersonSummary[]>([]);
+const selectedFacePersonIds = ref<string[]>([]);
+
+let faceLoadSeq = 0;
+async function loadSpaceFacePeople(spaceId: string): Promise<void> {
+  if (!facesEnabled || !spaceId) {
+    spaceFacePeople.value = [];
+    return;
+  }
+  const seq = ++faceLoadSeq;
+  try {
+    const res = await photosApi.listPeople({ spaceId, scope: 'all', includeFileIds: true });
+    if (seq !== faceLoadSeq) return;
+    spaceFacePeople.value = (res.people ?? []).filter((p) => !p.hidden && p.count > 0);
+    const liveIds = new Set(spaceFacePeople.value.map((p) => p.id));
+    selectedFacePersonIds.value = selectedFacePersonIds.value.filter((id) => liveIds.has(id));
+  } catch {
+    if (seq === faceLoadSeq) spaceFacePeople.value = [];
+  }
+}
+
+watch(
+  () => props.spaceId,
+  (id) => {
+    selectedFacePersonIds.value = [];
+    void loadSpaceFacePeople(id);
+  },
+  { immediate: true },
+);
+
+const matchedFaceFileIds = computed<Set<string>>(() => {
+  if (selectedFacePersonIds.value.length === 0) return new Set();
+  const byId = new Map(spaceFacePeople.value.map((p) => [p.id, new Set(p.matchedFileIds ?? [])]));
+  let acc: Set<string> | null = null;
+  for (const pid of selectedFacePersonIds.value) {
+    const cur = byId.get(pid) ?? new Set<string>();
+    if (acc === null) {
+      acc = new Set(cur);
+    } else {
+      for (const fid of [...acc]) {
+        if (!cur.has(fid)) acc.delete(fid);
+      }
+    }
+  }
+  return acc ?? new Set();
+});
+
+function toggleFacePerson(personId: string): void {
+  if (selectedFacePersonIds.value.includes(personId)) {
+    selectedFacePersonIds.value = selectedFacePersonIds.value.filter((id) => id !== personId);
+  } else {
+    selectedFacePersonIds.value = [...selectedFacePersonIds.value, personId];
+  }
+}
+
+function clearFacePeople(): void {
+  selectedFacePersonIds.value = [];
+}
+
 type FacetKey = 'types' | 'tags' | 'source' | 'addedBy' | 'owner';
 const FACET_KEYS: readonly FacetKey[] = ['types', 'tags', 'source', 'addedBy', 'owner'];
 const facetSel = reactive<Record<FacetKey, string[]>>({ types: [], tags: [], source: [], addedBy: [], owner: [] });
-const facetActive = computed(() => FACET_KEYS.some((key) => facetSel[key].length > 0));
+const facetActive = computed(() => FACET_KEYS.some((key) => facetSel[key].length > 0) || selectedFacePersonIds.value.length > 0);
 const narrowed = computed(() => facetActive.value || Boolean((props.query || '').trim()) || (props.externalTypes?.length ?? 0) > 0);
 
 const TEMPLATE_KINDS = new Set(['board', 'sheet', 'wishlist']);
@@ -949,7 +1022,14 @@ const searched = computed(() => {
   const list = pool.value.filter(atAlbumRoot.value ? matchesExternalTypes : matchesClientFilters);
   return needle ? list.filter((item) => item.name.toLocaleLowerCase().includes(needle)) : list;
 });
-const matching = computed(() => (facetActive.value ? searched.value.filter((item) => passesFacets(item)) : searched.value));
+const matching = computed(() => {
+  let list = facetActive.value ? searched.value.filter((item) => passesFacets(item)) : searched.value;
+  if (selectedFacePersonIds.value.length > 0) {
+    const allowed = matchedFaceFileIds.value;
+    list = list.filter((item) => item.kind === 'file' && item.id !== null && allowed.has(item.id));
+  }
+  return list;
+});
 
 // ----- sorting and grouping
 const activeLayout = computed(() => props.layout ?? spacesLayout.value);
@@ -1068,17 +1148,32 @@ function toggleFacet(groupKey: string, optionKey: string): void {
 }
 function resetFacets(): void {
   for (const key of FACET_KEYS) facetSel[key] = [];
+  selectedFacePersonIds.value = [];
 }
 function resetAllFilters(): void {
   resetFacets();
   resetFilters();
 }
 
-const activeFilterChips = computed(() => FACET_KEYS.flatMap((key) => facetSel[key].map((value) => ({
-  key: `${key}:${value}`,
-  label: facetLabel(key, value, tagNames.value),
-  remove: () => toggleFacet(key, value),
-}))));
+const peopleStripVisible = computed(() => Boolean(space.value && facesEnabled && spaceFacePeople.value.length > 0));
+
+const activeFilterChips = computed(() => [
+  ...FACET_KEYS.flatMap((key) => facetSel[key].map((value) => ({
+    key: `${key}:${value}`,
+    label: facetLabel(key, value, tagNames.value),
+    remove: () => toggleFacet(key, value),
+  }))),
+  ...(peopleStripVisible.value
+    ? []
+    : selectedFacePersonIds.value.map((pid) => {
+        const p = spaceFacePeople.value.find((x) => x.id === pid);
+        return {
+          key: `face:${pid}`,
+          label: p?.name.trim() || t('galleryPeopleUnnamed'),
+          remove: () => toggleFacePerson(pid),
+        };
+      })),
+]);
 
 // ----- the tree
 const treeNodes = shallowRef<FeedTreeNode<FeedTreeRaw>[]>([]);
@@ -2597,29 +2692,27 @@ async function onCtxAddToAlbum(albumId: string | undefined): Promise<void> {
       return;
     }
   }
-  try {
-    if (fileIds.length || yandexPaths.length || resources.length) {
-      if (!yandexPaths.length && !resources.length) {
-        await spacesApi.addItems(targetAlbumId, fileIds);
-      } else {
-        await spacesApi.addItems(targetAlbumId, {
-          ...(fileIds.length ? { fileIds } : {}),
-          ...(yandexPaths.length ? { yandexPaths } : {}),
-          ...(resources.length ? { resources } : {}),
-        });
-      }
-    }
-    if (folderId) {
-      await spacesApi.addQspaceFolder(targetAlbumId, folderId);
-    }
-    if (yandexFolderPath) {
-      await spacesApi.addYandexFolder(targetAlbumId, yandexFolderPath);
-    }
-    emit('feedback', 'success', t('explorerAddToAlbum'));
-    void loadSpaces(true);
-  } catch (err) {
-    emit('feedback', 'error', errorText(err, t('spaceActionFailed')));
+  const target = targetAlbumId;
+  const items = fileIds.length + yandexPaths.length + resources.length;
+  const steps: SpaceAddStep[] = [];
+  if (items) {
+    steps.push({ count: items, run: () => (!yandexPaths.length && !resources.length
+      ? spacesApi.addItems(target, fileIds)
+      : spacesApi.addItems(target, {
+        ...(fileIds.length ? { fileIds } : {}),
+        ...(yandexPaths.length ? { yandexPaths } : {}),
+        ...(resources.length ? { resources } : {}),
+      })) });
   }
+  if (folderId) steps.push({ count: 1, run: () => spacesApi.addQspaceFolder(target, folderId) });
+  if (yandexFolderPath) steps.push({ count: 1, run: () => spacesApi.addYandexFolder(target, yandexFolderPath) });
+  const { added, failed, error } = await addInSteps(steps);
+  const created = !albumId;
+  if (!failed) emit('feedback', 'success', t('explorerAddToAlbum'));
+  else if (added) emit('feedback', 'error', spaceAddPartialText(added, failed, spaceAddReason(error, t), t));
+  else if (created) emit('feedback', 'error', spaceCreatedEmptyText(spaceAddReason(error, t), t));
+  else emit('feedback', 'error', errorText(error, t('spaceActionFailed')));
+  if (added || created) void loadSpaces(true);
 }
 
 async function onCtxRemoveFromAlbum(): Promise<void> {
