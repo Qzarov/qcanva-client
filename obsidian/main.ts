@@ -5,6 +5,7 @@ import { Files, Picker, copiedReferences, imageType, notify, preview, visible } 
 import { EditorFrame } from './frame';
 import { findVaultLinks } from './links';
 import { Drafts, type Draft } from './drafts';
+import { EditorActions } from './exchange';
 
 const VIEW = 'qspace-canvas';
 const status: Record<SaveStatus, string> = {
@@ -37,9 +38,14 @@ export default class CanvasPlugin extends Plugin {
   drafts = new Drafts(this.app, this.files);
   cameras = new Map<string, object>();
   drag?: TFile;
+  actions!: EditorActions;
   onload() {
     this.registerView(VIEW, (leaf) => new CanvasFileView(leaf, this));
     this.registerExtensions(['qcanvas'], VIEW);
+    this.actions = new EditorActions(this, this.files, this.drafts, async view => {
+      if (!(view instanceof CanvasFileView) || !view.opened) throw Error('Дождитесь открытия холста.');
+      await view.opened.prepareConversion();
+    }, lock);
     this.registerMarkdownPostProcessor((el, ctx) => preview(this.files, el, ctx.sourcePath));
     this.registerDomEvent(
       document,
@@ -582,15 +588,16 @@ class OpenCanvas {
     const doc = this.session ? decode(asBytes(encode(this.doc, this.initial, this.model))) : this.doc;
     await this.files.create(this.file.basename + ' — копия', detach(doc));
   }
+  async prepareConversion() {
+    if (this.session) {
+      await this.frame?.flush();
+      if (!(await this.session.drain()) || this.session.dirty) throw Error(status[this.session.status]);
+    }
+    if (!this.active || this.failed || this.emergency || this.draft)
+      throw Error('Проверьте исходный файл и восстановите несохранённую версию перед переходом.');
+  }
   async exportCanvas() {
-    await this.frame?.flush();
-    if (!this.active) return;
-    new Notice('Экспорт .canvas сохраняет узлы и связи. Рисунки и функции Q Space доступны в оригинале.');
-    await this.files.create(
-      this.file.basename + ' — экспорт',
-      JSON.stringify({ nodes: this.model.nodes, edges: this.model.edges }, null, 2),
-      'canvas',
-    );
+    await this.view.plugin.actions.export(this.view);
   }
   async showStatus(e: MouseEvent) {
     const { absolute } = this.files.current(this.file, this.path);

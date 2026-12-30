@@ -137,7 +137,7 @@ describe('useTextDocumentSocket', () => {
     socket.trigger('text-doc-access-revoked', { documentId: 'other' });
     expect(revoked).not.toHaveBeenCalled();
     socket.trigger('text-doc-access-revoked', { documentId: 'doc-1' });
-    expect(revoked).toHaveBeenCalledTimes(1);
+    expect(revoked).toHaveBeenCalledWith(false);
     socket.emit.mockClear();
     client.sendAwareness({});
     client.sendUpdate('late');
@@ -314,7 +314,7 @@ describe('useTextDocumentSocket', () => {
     sockets[0].trigger('error', { message: 'No access to this text document' });
 
     expect(reject).not.toHaveBeenCalled();
-    expect(revoked).toHaveBeenCalledOnce();
+    expect(revoked).toHaveBeenCalledWith(true);
     expect(textSocket.pendingUpdatesCount.value).toBe(0);
   });
 

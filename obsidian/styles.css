@@ -50,3 +50,28 @@
   max-width: 100%;
   height: auto;
 }
+
+.view-content.qspace-document-open {
+  position: relative;
+  overflow: hidden;
+}
+.view-content.qspace-document-open > :not(.qspace-document-host) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.view-content.qspace-document-open > .qspace-document-host {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--background-primary);
+}
+.qspace-convert {
+  overflow-wrap: anywhere;
+}
+.qspace-convert .setting-item-description {
+  color: var(--text-muted);
+}
+.qspace-convert .qspace-warning {
+  color: var(--text-warning);
+}

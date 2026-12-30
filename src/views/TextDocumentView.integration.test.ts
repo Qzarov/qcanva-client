@@ -2,6 +2,7 @@
 
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { textDocuments, getCurrentUser } from '../api/client';
 import TextDocumentView from './TextDocumentView.vue';
 
 const push = vi.fn();
@@ -9,6 +10,7 @@ const replace = vi.fn();
 const presence = vi.hoisted(() => ({
   sendAwareness: vi.fn(),
   onAwareness: vi.fn(),
+  onAccessRevoked: vi.fn(),
   onRoomState: vi.fn(),
 }));
 
@@ -95,6 +97,41 @@ describe('TextDocumentView real editor', () => {
     } finally {
       wrapper.unmount();
     }
+  });
+
+  it('holds unsent text behind a fresh access check without reloading or replaying it', async () => {
+    const wrapper = mount(TextDocumentView, {
+      global: { stubs: { RouterLink: true, AccessGate: true } },
+      attachTo: document.body,
+    });
+    try {
+      await flushPromises();
+      (wrapper.vm as any).editor.commands.insertContent('local-only change');
+      presence.onAccessRevoked.mock.lastCall![0](true);
+      await flushPromises();
+      const close = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(close);
+      expect(close.defaultPrevented).toBe(true);
+      expect(wrapper.text()).not.toContain('local-only change');
+      const retry = wrapper.get('[data-recover-edits]');
+      vi.mocked(textDocuments.get).mockRejectedValueOnce(new Error('no access'));
+      await retry.trigger('click');
+      await flushPromises();
+      expect(wrapper.text()).not.toContain('local-only change');
+      vi.mocked(getCurrentUser).mockReturnValueOnce({ id: 'other', email: 'other@example.org' } as any);
+      await retry.trigger('click');
+      await flushPromises();
+      expect(wrapper.text()).not.toContain('local-only change');
+      await retry.trigger('click');
+      await flushPromises();
+      expect(wrapper.get('.ProseMirror').text()).toContain('local-only change');
+      expect(wrapper.get('.ProseMirror').attributes('contenteditable')).toBe('false');
+    } finally {
+      wrapper.unmount();
+    }
+    const close = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(close);
+    expect(close.defaultPrevented).toBe(false);
   });
 
   it('renders a real editable ProseMirror surface for owners', async () => {

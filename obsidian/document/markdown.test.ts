@@ -7,6 +7,17 @@ import { markdownChange } from './change';
 const schema = getSchema(documentExtensions());
 const note = '## Маршрут\n\n- **День 1.** Едем на перевал.\n- **День 2.** Встречаемся утром.\n\n## Вещи\n\n- [x] Палатка\n- [ ] Фонарик';
 describe('local Markdown projection', () => {
+  it('keeps a leading thematic break distinct from YAML when reopened', () => {
+    const model = openMarkdown('Текст', schema);
+    const rule = schema.node('horizontalRule');
+    const body = schema.node('doc', null, [rule, model.doc.firstChild!, rule]);
+    const saved = model.print(body);
+    expect(saved).toBe('***\n\nТекст\n\n---');
+    const reopened = openMarkdown(saved, schema);
+    expect(reopened.editable).toBe(true);
+    expect(reopened.doc.eq(body)).toBe(true);
+  });
+
   it('reopens strike formatting without changing the global CommonMark parser', () => {
     const model = openMarkdown('hi', schema);
     const marked = schema.node('doc', null, [

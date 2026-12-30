@@ -49,7 +49,7 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
   let onAckCb: ((ack: { clientUpdateId: string; revision: number }) => void) | null = null;
   let onAwarenessCb: ((awareness: TextDocumentAwareness) => void) | null = null;
   let resetPresence: (() => void) | undefined;
-  let accessRevoked: (() => void) | undefined;
+  let accessRevoked: ((hasUnsent: boolean) => void) | undefined;
   let onRoomStateCb: ((state: TextDocumentRoomState) => void) | null = null;
   // True only between a `text-doc-room-state` and the next disconnect. The
   // server drops a `text-doc-update` that arrives before its join handler has
@@ -163,9 +163,10 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
 
     function revoke() {
       if (!current()) return;
+      const hasUnsent = pendingUpdates.value.size > 0;
       halt();
       disconnect();
-      accessRevoked?.();
+      accessRevoked?.(hasUnsent);
     }
 
     // The hub rejects a failed join with an error. It is not a delivery
@@ -248,7 +249,7 @@ export function useTextDocumentSocket(documentIdInput: string | { value: string 
   }
 
   function onPresenceReset(cb: () => void) { resetPresence = cb; }
-  function onAccessRevoked(cb: () => void) { accessRevoked = cb; }
+  function onAccessRevoked(cb: (hasUnsent: boolean) => void) { accessRevoked = cb; }
 
   function onRemoteUpdate(cb: (update: string, revision: number, userId?: string) => void) {
     onRemoteUpdateCb = cb;

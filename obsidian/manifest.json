@@ -1,9 +1,9 @@
 {
   "id": "qspace-canvas",
   "name": "Q Space Canvas",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "minAppVersion": "1.8.7",
-  "description": "Открывает холсты Q Space и редактирует локальные файлы .qcanvas в хранилище.",
+  "description": "Открывает .qcanvas, преобразует холсты Obsidian и Q Space и позволяет выбрать редактор Markdown.",
   "author": "Q Space",
   "isDesktopOnly": true
 }

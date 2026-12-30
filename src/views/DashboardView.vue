@@ -8047,7 +8047,7 @@ export default defineComponent({
         try {
           const resolved = typeof resolveDrivePath === 'function' ? await resolveDrivePath(normalized) : null;
           if (resolved?.found && resolved.targetKind === 'file' && resolved.fileId
-              && !resolved.ambiguousCandidates?.length && canPreviewJsonCanvas({ name: parsed.segments.at(-1)! })) {
+              && !resolved.ambiguousCandidates?.length && canPreviewJsonCanvas({ name: parsed.segments[parsed.segments.length - 1]! })) {
             if (currentRoutePath() === normalized) {
               pendingHierarchicalPath = null;
               void router.replace(buildResourcePath('canvas-file', resolved.fileId));

@@ -1,18 +1,23 @@
 import { App, FileSystemAdapter, FuzzySuggestModal, Notice } from 'obsidian';
 import { decode, detach, type Payload } from './codec';
 import { Files, notify } from './files';
+import { freeName } from './exchange/pairs';
 
 export interface Draft {
   path: string;
   text: string;
   emergency?: Payload;
   id: string;
+  backupOf?: string;
 }
 
 /** Profile-local, transactional recovery. Nothing is written to the vault or its config folder. */
 export class Drafts {
   private db?: Promise<IDBDatabase>;
-  constructor(private app: App, private files: Files) {}
+  constructor(
+    private app: App,
+    private files: Files,
+  ) {}
   private open() {
     if (!this.db)
       this.db = new Promise((resolve, reject) => {
@@ -43,6 +48,18 @@ export class Drafts {
         : (s.put({ path, text, emergency, id: crypto.randomUUID() }) as IDBRequest<any>),
     );
   }
+  async backup(path: string, text: string) {
+    const id = crypto.randomUUID();
+    // Separate keys: ordinary autosave cleanup must never delete a conversion backup.
+    await this.transaction((store) =>
+      store.add({
+        path: path + ' · до обновления · ' + new Date().toLocaleString('ru-RU') + ' · ' + id,
+        backupOf: path,
+        text,
+        id,
+      }),
+    );
+  }
   async remove(draft: Draft) {
     await this.transaction((s) => {
       const req = s.get(draft.path);
@@ -53,6 +70,22 @@ export class Drafts {
     });
   }
   async recover(draft: Draft) {
+    if (draft.backupOf) {
+      const vault = this.app.vault;
+      await this.files.agent.refresh(this.files.base);
+      const path = await freeName(
+        draft.backupOf,
+        'backup',
+        async (name) => !!vault.getAbstractFileByPath(name) || vault.adapter.exists(name),
+      );
+      this.files.path(path, { forCreate: true });
+      const file = await vault.create(path, draft.text);
+      if ((await vault.read(file)) !== draft.text)
+        throw Error('Не удалось проверить копию. Черновик сохранён.');
+      await this.app.workspace.getLeaf('tab').openFile(file);
+      await this.remove(draft);
+      return;
+    }
     const stem = draft.path
       .split('/')
       .pop()!

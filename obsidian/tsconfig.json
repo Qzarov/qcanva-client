@@ -17,6 +17,7 @@
   "include": [
     "*.ts",
     "codec/index.ts",
+    "document/editor.ts",
     "storage/index.ts",
     "links/index.ts", "editor/**/*.ts", "editor/**/*.vue", "../src/env.d.ts"
   ]

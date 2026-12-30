@@ -58,7 +58,11 @@ const serializer = new MarkdownSerializer({
   hardBreak(s, _n, parent, index) {
     s.write(index === parent.childCount - 1 ? finalBreak : '\\\n');
   },
-  horizontalRule: nodes.horizontal_rule,
+  horizontalRule(s, n, parent, index) {
+    // Obsidian treats a leading --- as the start of frontmatter.
+    s.write(parent.type.name === 'doc' && index === 0 ? '***' : '---');
+    s.closeBlock(n);
+  },
   codeBlock(s, n) {
     let width = 3;
     for (const [run] of n.textContent.matchAll(/`+/g)) width = Math.max(width, run.length + 1);

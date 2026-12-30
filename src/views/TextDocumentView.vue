@@ -1,16 +1,23 @@
 <template>
   <div ref="pageRef" class="text-doc-page" :class="{ 'is-topbar-hidden': isTopbarHidden }" @scroll.passive="onPageScroll">
     <ResourceLoader v-if="loading" />
-    <AccessGate
-      v-else-if="accessDenied"
-      resource-type="text-document"
-      :password-access-enabled="gatePasswordAccessEnabled"
-      :checking-password="checkingResourcePassword"
-      :requesting-access="requestingAccess"
-      :access-request-sent="accessRequestSent"
-      @submit-password="loginWithDocumentPassword"
-      @request-access="requestDocumentAccess"
-    />
+    <template v-else-if="accessDenied">
+      <p v-if="heldEdits" class="text-doc-external-notice" role="alert">
+        {{ t('documentEditsHeld') }}
+        <button type="button" class="btn-ghost btn-sm" data-recover-edits :disabled="recovering" @click="recoverEdits">
+          {{ t('retry') }}
+        </button>
+      </p>
+      <AccessGate
+        resource-type="text-document"
+        :password-access-enabled="gatePasswordAccessEnabled"
+        :checking-password="checkingResourcePassword"
+        :requesting-access="requestingAccess"
+        :access-request-sent="accessRequestSent"
+        @submit-password="loginWithDocumentPassword"
+        @request-access="requestDocumentAccess"
+      />
+    </template>
 
     <template v-else>
       <WinterSnowfall
@@ -256,6 +263,7 @@
         />
 
       <main ref="docShellRef" class="text-doc-editor-shell" :class="{ 'text-doc-editor-shell--full': fullscreenDoc }">
+        <p v-if="heldEdits" class="text-doc-external-notice" role="alert">{{ t('documentCopyEdits') }}</p>
         <p v-if="externalSourceNotice" class="text-doc-external-notice" role="status" data-external-source-notice>
           <span class="text-doc-capacity-icon" v-html="capacityIcon" aria-hidden="true"></span>
           <span>{{ externalSourceNotice }}</span>
@@ -2094,13 +2102,47 @@ export default defineComponent({
       document.addEventListener('visibilitychange', awarenessProvider.refresh);
     }
     let accessRevoked = false;
-    onAccessRevoked?.(() => {
+    const heldEdits = ref(false);
+    const recovering = ref(false);
+    let loadedUser: string | undefined;
+    let heldId = '';
+    function warnBeforeUnload(event: BeforeUnloadEvent) {
+      if (!heldEdits.value) return;
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    onAccessRevoked?.((hasUnsent) => {
       accessRevoked = true;
+      if (hasUnsent) {
+        // The content remains in this tab's Y.Doc. Never replay it
+        // automatically or expose it to a different account.
+        heldEdits.value = true;
+        heldId = resolvedId.value;
+        window.addEventListener('beforeunload', warnBeforeUnload);
+      }
       role.value = 'read';
       accessDenied.value = true;
       syncIssue.value = 'conflict';
       editor.value?.setEditable(false);
     });
+
+    async function recoverEdits() {
+      if (!heldEdits.value || recovering.value || !accessDenied.value) return;
+      const matches = () => heldId === resolvedId.value && loadedUser === getCurrentUser()?.id;
+      recovering.value = true;
+      try {
+        if (!matches()) throw Error();
+        const res = await textDocuments.get(heldId);
+        if (!matches() || res.document.id !== heldId || !editor.value || editor.value.isDestroyed) throw Error();
+        // Keep the local editor read-only. Do not merge or persist the old state.
+        replacedOnServer.value = true;
+        accessDenied.value = false;
+      } catch {
+        showToast(t('accessGateSubtitle'), 'error');
+      } finally {
+        recovering.value = false;
+      }
+    }
 
     // Liveness and the tab's state (docs/app-tabs-plan.md).
     if (!isFileMode) {
@@ -2109,8 +2151,8 @@ export default defineComponent({
     }
 
     watch(
-      () => pendingUpdatesCount.value,
-      (count) => tab.setUnsent(count > 0),
+      () => heldEdits.value || pendingUpdatesCount.value > 0,
+      (unsent) => tab.setUnsent(unsent),
       { immediate: true },
     );
 
@@ -2504,6 +2546,7 @@ export default defineComponent({
       try {
         accessDenied.value = false;
         const res = await textDocuments.get(resolvedId.value);
+        loadedUser = getCurrentUser()?.id;
         writeNativeResourceCache('text-document', [id, res.document.id, res.document.slug || ''], res);
         resolvedId.value = res.document.id;
         const token = res.imageToken || (res as any).document?.imageToken;
@@ -2863,6 +2906,7 @@ export default defineComponent({
         // A revoked session's document and socket are permanently halted.
         // Start clean after authentication, without replaying stale edits.
         if (accessRevoked) {
+          if (heldEdits.value) return await recoverEdits();
           window.location.reload();
           return;
         }
@@ -3098,6 +3142,7 @@ export default defineComponent({
       void load();
     });
     onBeforeUnmount(() => {
+      window.removeEventListener('beforeunload', warnBeforeUnload);
       if (cacheStatusTimeout) clearTimeout(cacheStatusTimeout);
       stopExternalSourceRecheck();
       if (awarenessProvider) {
@@ -3316,6 +3361,9 @@ export default defineComponent({
       onEditorDrop,
       loading, cacheStatus, load,
       accessDenied,
+      heldEdits,
+      recovering,
+      recoverEdits,
       gatePasswordAccessEnabled,
       title,
       route,
