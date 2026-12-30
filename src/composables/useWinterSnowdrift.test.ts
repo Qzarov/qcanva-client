@@ -21,6 +21,8 @@ interface MockCtx2d {
   moveTo: ReturnType<typeof vi.fn>;
   lineTo: ReturnType<typeof vi.fn>;
   quadraticCurveTo: ReturnType<typeof vi.fn>;
+  clip: ReturnType<typeof vi.fn>;
+  fillRect: ReturnType<typeof vi.fn>;
   closePath: ReturnType<typeof vi.fn>;
   fill: ReturnType<typeof vi.fn>;
   stroke: ReturnType<typeof vi.fn>;
@@ -52,6 +54,8 @@ function createMockCtx2d(): MockCtx2d {
     moveTo: vi.fn(),
     lineTo: vi.fn(),
     quadraticCurveTo: vi.fn(),
+    clip: vi.fn(),
+    fillRect: vi.fn(),
     closePath: vi.fn(),
     fill: vi.fn(),
     stroke: vi.fn(),
@@ -347,6 +351,101 @@ describe('useWinterSnowdrift', () => {
       expect(observed.has(b)).toBe(false);
       expect(observed.has(a)).toBe(true);
     });
+  });
+
+  function tile(id: number, width = 110) {
+    const el = document.createElement('article');
+    el.className = 'q-tile';
+    el.dataset.winterSnowdrift = '';
+    el.dataset.selectKey = 'tile-' + id;
+    mockBox(el, { width, right: 100 + width });
+    document.body.appendChild(el);
+    return el;
+  }
+
+  it('spaces complete caps out in dense grids and preserves the same patterns after sorting', async () => {
+    const cards = Array.from({ length: 36 }, (_, i) => tile(i));
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const covers = () => cards.map((el) => el.querySelector('canvas')?.dataset.cover);
+    const before = covers();
+    expect(new Set(before)).toEqual(new Set(['edge', 'corners', 'bank', 'islands', 'full']));
+    const full = before.filter((v) => v === 'full').length;
+    expect(full).toBeGreaterThan(0);
+    expect(full).toBeLessThanOrEqual(5);
+    document.body.prepend(cards[12]!);
+    await nextTick();
+    vi.advanceTimersByTime(80);
+    expect(covers()).toEqual(before);
+  });
+
+  it('keeps more whole caps on wide cards and limits patches to tiles', () => {
+    const cards = Array.from({ length: 36 }, (_, i) => tile(i, 340));
+    const bar = tile(80);
+    bar.className = 'headroom-snow';
+    const fab = tile(81);
+    fab.dataset.winterSnowdrift = 'round';
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    expect(cards.filter((el) => el.querySelector('canvas')?.dataset.cover === 'full').length).toBeGreaterThan(5);
+    for (const el of [bar, fab]) expect(el.querySelector('canvas')?.dataset.cover).toBeUndefined();
+  });
+
+  it('drips from the melting side bank, leaving the empty middle of the tile dry', () => {
+    const el = tile(0, 240); // A single left patch, ending 47px from the corner.
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    expect(el.querySelector('canvas')?.dataset.cover).toBe('edge');
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const world = ctxByCanvas.get(document.querySelector<HTMLCanvasElement>('.winter-world-canvas')!)!;
+    setSnowdriftThermalState(el, { hot: true });
+    vi.advanceTimersByTime(180);
+    const drops = world.translate.mock.calls;
+    expect(drops.length).toBeGreaterThan(0);
+    expect(drops.every(([x]) => x >= 99 && x < 150)).toBe(true);
+    expect(drops.some(([x, y]) => x < 105 && y > 115)).toBe(true);
+  });
+
+  it('restores a brushed bank on time even if the browser only draws four frames a second', () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((fn) =>
+      window.setTimeout(() => fn(performance.now()), 250),
+    );
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => window.clearTimeout(id));
+    const el = tile(0, 240);
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const ctx = ctxByCanvas.get(el.querySelector('canvas')!)!;
+    dispatchPointerMove(120, 131);
+    vi.advanceTimersByTime(16);
+    dispatchPointerMove(80, 131);
+    vi.advanceTimersByTime(4000);
+    ctx.fill.mockClear();
+    vi.advanceTimersByTime(4500);
+    expect(ctx.fill).toHaveBeenCalled();
+    ctx.fill.mockClear();
+    vi.advanceTimersByTime(1500);
+    expect(ctx.fill).not.toHaveBeenCalled();
+  });
+
+  it.each([[0, 100, -1], [18, 340, 1]])('brushes side bank %i below the top, skips bare glass and regrows', (id, x, sign) => {
+    const el = tile(id, 240);
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const canvas = el.querySelector('canvas')!;
+    expect(canvas.dataset.cover).toBe('edge');
+    const ctx = ctxByCanvas.get(canvas)!;
+    vi.advanceTimersByTime(80);
+    ctx.fill.mockClear();
+    dispatchPointerMove(x - sign * 40, 131);
+    dispatchPointerMove(x - sign * 20, 131);
+    vi.advanceTimersByTime(45);
+    expect(ctx.fill).not.toHaveBeenCalled();
+    dispatchPointerMove(x + sign * 20, 131);
+    vi.advanceTimersByTime(50);
+    expect(ctx.fill).toHaveBeenCalled();
+    ctx.fill.mockClear();
+    vi.advanceTimersByTime(8500);
+    expect(ctx.fill).toHaveBeenCalled();
+    ctx.fill.mockClear();
+    dispatchPointerEvent('pointerdown', x + sign * 2, 131);
+    dispatchPointerEvent('pointerup', x + sign * 2, 131);
+    vi.advanceTimersByTime(50);
+    expect(ctx.fill).toHaveBeenCalled();
   });
 
   it('brushes the lower shoulders of a curved snow cap on a round button', () => {
