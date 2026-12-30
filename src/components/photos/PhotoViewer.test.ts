@@ -882,6 +882,63 @@ describe('PhotoViewer', () => {
     expect(w.emitted('close')).toBeUndefined();
   });
 
+  it.each(['choice', 'create'])('a hub refusal on add to Space (%s) is shown in words', async (how) => {
+    const refusal = Object.assign(new Error('отказ словами'), { body: { code: 'hub_rule_active' } });
+    vi.doMock('../../api/spaces', () => ({
+      spacesApi: {
+        list: vi.fn().mockResolvedValue({
+          spaces: [{ id: 'alb-1', name: 'Отпуск', role: 'owner', ownerId: 'u1', memberCount: 1, sourceCount: 0, updatedAt: '' }],
+        }),
+        addItems: vi.fn().mockRejectedValue(refusal),
+        removeItems: vi.fn(),
+        create: vi.fn().mockRejectedValue(refusal),
+      },
+    }));
+    const w = await setup(mkItem({ fileId: 'yandex:/Фото/sea.jpg', name: 'sea.jpg', albumIds: [] }), { canAlbum: true });
+    const { useToast } = await import('../../composables/useToast');
+    useToast().toasts.value = [];
+    await w.get('[data-viewer-album]').trigger('click');
+    await flushPromises();
+    if (how === 'choice') {
+      await w.get('[data-viewer-album-choice="alb-1"]').trigger('click');
+    } else {
+      await w.get('[data-viewer-new-album-trigger]').trigger('click');
+      await w.get('[data-viewer-new-album-input]').setValue('Лето');
+      await w.get('.pv-album-new-form').trigger('submit');
+    }
+    await flushPromises();
+    expect(useToast().toasts.value.map((toast) => [toast.message, toast.type])).toEqual([['отказ словами', 'error']]);
+  });
+
+  it('a second submit after a refusal fills the same new Space; a reopened input makes another', async () => {
+    const refusal = Object.assign(new Error('отказ словами'), { body: { code: 'hub_rule_active' } });
+    const create = vi.fn().mockResolvedValue({ id: 'alb-new', name: 'Лето' });
+    const addItems = vi.fn().mockRejectedValue(refusal);
+    vi.doMock('../../api/spaces', () => ({
+      spacesApi: { list: vi.fn().mockResolvedValue({ spaces: [] }), addItems, removeItems: vi.fn(), create },
+    }));
+    const w = await setup(mkItem({ fileId: 'yandex:/Фото/sea.jpg', name: 'sea.jpg', albumIds: [] }), { canAlbum: true });
+    const submit = async () => {
+      await w.get('.pv-album-new-form').trigger('submit');
+      await flushPromises();
+    };
+    const openInput = async () => {
+      await w.get('[data-viewer-album]').trigger('click');
+      await flushPromises();
+      await w.get('[data-viewer-new-album-trigger]').trigger('click');
+      await w.get('[data-viewer-new-album-input]').setValue('Лето');
+    };
+    await openInput();
+    await submit();
+    await submit();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(addItems).toHaveBeenCalledTimes(2);
+    await w.get('[data-viewer-album]').trigger('click');
+    await openInput();
+    await submit();
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
   it('B-061 hydration & windowed filmstrip thumbs: reloads video when deep-linked stub upgrades on same fileId and requests only windowed thumbs', async () => {
     const stub = mkItem({
       fileId: 'deep-vid-1',

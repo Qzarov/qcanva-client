@@ -113,3 +113,16 @@ describe('upload queue', () => {
     lock.dispose();
   });
 });
+
+describe('a hub busy dropping its copy', () => {
+  it('is not tried again by itself: the answer says minutes, not seconds', async () => {
+    const start = vi.fn(() => ({ promise: Promise.reject({ status: 503, body: { code: 'hub_drop_in_progress' } }), abort: () => {} }));
+    const onError = vi.fn();
+    await runUploadQueue([{ id: 'a', start }], {
+      isCancelled: () => false, onAttempt: () => {}, onDone: () => {}, onError,
+      waitUntilReady: async () => {}, backoffMs: () => 0,
+    });
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+});

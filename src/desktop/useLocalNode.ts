@@ -28,6 +28,7 @@ import {
   type LocalNodeProgress,
   type LocalNodeState,
 } from './types';
+import { readHeldFolders, type HeldFolder } from './heldFolders';
 
 export { normalizeHubUrl };
 
@@ -369,6 +370,7 @@ const pauseComputed = computed<DesktopPauseInfo | null>(() => derivePause(modelR
 const nodeIdComputed = computed<string | null>(() => deriveNodeId(modelRef.value));
 const featuresComputed = computed<string[]>(() => deriveFeatures(modelRef.value));
 const cleanupUntilComputed = computed<number | null>(() => deriveCleanupUntil(modelRef.value));
+const heldComputed = computed<HeldFolder[]>(() => readHeldFolders(modelRef.value.status));
 const progressComputed = computed<LocalNodeProgress>(() => deriveProgress(modelRef.value));
 /** True once `desktop_info` has answered (or said the service is missing/old): a transient error is not an answer, it is retried. */
 const infoLoadedComputed = computed<boolean>(() => modelRef.value.info !== null
@@ -386,6 +388,8 @@ export interface UseLocalNodeReturn {
   progress: Ref<LocalNodeProgress>;
   /** Epoch ms until which the service's cleanup mode is on (null: off). */
   cleanupUntil: Ref<number | null>;
+  /** Folders the service holds back and does not send. */
+  held: Ref<HeldFolder[]>;
   /** True once the service has sent a real status snapshot (before it, `syncing` is only a guess). */
   statusKnown: Ref<boolean>;
   /** False until the service's `info` has arrived: nothing may treat `not_connected` as a fact before that. */
@@ -417,6 +421,7 @@ export function useLocalNode(): UseLocalNodeReturn {
     features: featuresComputed,
     progress: progressComputed,
     cleanupUntil: cleanupUntilComputed,
+    held: heldComputed,
     statusKnown: statusKnownComputed,
     infoLoaded: infoLoadedComputed,
     refresh,

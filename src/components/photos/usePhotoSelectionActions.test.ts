@@ -113,6 +113,14 @@ describe('usePhotoSelectionActions', () => {
     expect(actions.busy.value).toBe(false);
   });
 
+  it('says why when the hub refused the move because of its folder rule', async () => {
+    const { ApiError } = await import('../../api/client');
+    moveFile.mockRejectedValue(new ApiError(409, 'Эта папка не хранится на Q Hub', { code: 'hub_rule_active' }));
+    const { actions, toasts } = await setup(['f1']);
+    await actions.moveTo({ id: 'fo1', name: 'Алтай' });
+    expect(toasts.value[0]?.message).toBe('Эта папка не хранится на Q Hub');
+  });
+
   it('moves at most 6 files at a time', async () => {
     let active = 0;
     let peak = 0;
@@ -176,6 +184,15 @@ describe('usePhotoSelectionActions', () => {
     expect(selection.size).toBe(1);
     expect(toasts.value[0]?.type).toBe('error');
     expect(actions.busy.value).toBe(false);
+  });
+
+  it('add to album says why when the hub refused it because of a folder rule', async () => {
+    const { ApiError } = await import('../../api/client');
+    addMock.mockRejectedValue(new ApiError(409, 'Эта папка не хранится на Q Hub', { code: 'hub_rule_active' }));
+    const { actions, toasts } = await setup(['f1']);
+    await actions.toggleAlbumMenu();
+    await actions.addToAlbum('a1');
+    expect(toasts.value[0]?.message).toBe('Эта папка не хранится на Q Hub');
   });
 
   it('album list failure is shown, not left loading', async () => {

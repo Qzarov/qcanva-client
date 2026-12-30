@@ -139,6 +139,13 @@
               >
                 <X :size="14" aria-hidden="true" />
               </button>
+              <button
+                v-if="task.status === 'error' && task.retry"
+                type="button"
+                class="activity-journal-retry"
+                :data-activity-retry="task.id"
+                @click="task.retry()"
+              >{{ t('retry') }}</button>
             </div>
             <div v-if="task.status === 'running'" class="activity-journal-track" aria-hidden="true">
               <div
@@ -758,6 +765,24 @@ function statusLabel(status: ActivityStatus): string {
   background: transparent;
   color: var(--ui-text-secondary);
   cursor: pointer;
+}
+
+.activity-journal-retry {
+  flex-shrink: 0;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.activity-journal-item.is-error .activity-journal-item-detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .activity-journal-cancel:hover {

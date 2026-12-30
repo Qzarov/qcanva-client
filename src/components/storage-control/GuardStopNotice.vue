@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { TriangleAlert } from '@lucide/vue';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
 import { bridge } from '../../desktop/bridge';
@@ -85,7 +85,10 @@ const showHoldDelete = computed(() =>
   canAct.value && (kind.value === 'missing' || kind.value === 'changed' || (kind.value === 'root_empty' && props.pause.restorable)));
 const showHoldRemoveLocal = computed(() => canAct.value && kind.value === 'hub_deletes_many');
 const showCheckSite = computed(() => kind.value === 'hub_deletes_many');
-const showCheckFolder = computed(() => own.value && kind.value !== 'hub_deletes_many' && kind.value !== 'root_older');
+// With the disk gone there is no folder to open: the text asks for the disk and «Check again» is the action.
+const showCheckFolder = computed(
+  () => own.value && kind.value !== 'hub_deletes_many' && kind.value !== 'root_older' && !(kind.value === 'root_empty' && !props.pause.restorable),
+);
 const showRecheck = computed(() => kind.value === 'root_empty' || kind.value === 'root_changed' || kind.value === 'other'
   || (kind.value === 'root_older' && !props.pause.restorable));
 const holdLabel = computed(() => (kind.value === 'changed' ? t('qcHoldApply') : t('qcHoldDelete')));
@@ -140,8 +143,13 @@ async function confirmed() {
 function openFolder() {
   void run(() => bridge.openFolder(props.root ?? undefined), 'none');
 }
-function recheck() {
-  void run(async () => undefined);
+/** A check that changes nothing says so, else the button looks dead. */
+async function recheck() {
+  const stop = () => `${props.pause.code}:${props.pause.id}`;
+  const asked = stop();
+  await run(async () => undefined);
+  await nextTick();
+  if (!message.value && stop() === asked) message.value = t('qcStopRechecked');
 }
 </script>
 
@@ -169,7 +177,7 @@ function recheck() {
           {{ t('qcActCheckSite') }}
         </router-link>
         <button v-if="showCheckFolder" type="button" class="btn" data-act="open-folder" :disabled="busy" @click="openFolder">
-          {{ kind === 'root_empty' && !pause.restorable ? t('qcActConnectDisk') : t('qcActCheckFolder') }}
+          {{ t('qcActCheckFolder') }}
         </button>
         <button v-if="showRecheck" type="button" class="btn" data-act="recheck" :disabled="busy" @click="recheck">
           {{ t('qcActRecheck') }}

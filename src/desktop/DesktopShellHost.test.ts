@@ -4,7 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ logout: vi.fn(), push: vi.fn(), desktop: true, getSafety: vi.fn(), getStorageMap: vi.fn() }));
+const h = vi.hoisted(() => ({ logout: vi.fn(), push: vi.fn(), desktop: true, getSafety: vi.fn(), getStorageMap: vi.fn(), getLogoutImpact: vi.fn() }));
 const node = vi.hoisted(() => ({ current: null as any }));
 const route = vi.hoisted(() => ({ current: null as any }));
 
@@ -13,7 +13,7 @@ vi.mock('./bridge', () => ({
   isStorageControlEnabled: () => true,
   bridge: { logout: h.logout },
 }));
-vi.mock('../api/drive', async (orig) => ({ ...(await orig<typeof import('../api/drive')>()), driveApi: { getSafety: h.getSafety, getStorageMap: h.getStorageMap } }));
+vi.mock('../api/drive', async (orig) => ({ ...(await orig<typeof import('../api/drive')>()), driveApi: { getSafety: h.getSafety, getStorageMap: h.getStorageMap, getLogoutImpact: h.getLogoutImpact } }));
 vi.mock('./useLocalNode', () => ({ useLocalNode: () => node.current }));
 vi.mock('vue-router', () => ({ useRoute: () => route.current, useRouter: () => ({ push: h.push }) }));
 
@@ -45,6 +45,7 @@ enableAutoUnmount(afterEach);
 describe('DesktopShellHost', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    h.getLogoutImpact.mockResolvedValue({ toZero: { files: 0, bytes: 0, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } });
     useI18n().setLocale('ru');
     localStorage.clear();
     document.body.innerHTML = '';
@@ -352,6 +353,26 @@ describe('DesktopShellHost', () => {
       await flushPromises();
       expect(w.get('[data-logout-only-here]').text()).toContain('3 файла есть только на этом компьютере');
       expect(h.getSafety).not.toHaveBeenCalled();
+      expect(w.get('[data-logout-stop]').text()).toBe('Отключить всё равно');
+    });
+
+    it('a held folder: says its files may be only here, also next to the list of files that lose copies', async () => {
+      node.current.held = ref([{ name: 'Счета', path: 'Счета', owner: 'own' }]);
+      h.getStorageMap.mockResolvedValue({ folders: [] });
+      h.getLogoutImpact.mockResolvedValue({ toZero: { files: 1, bytes: 1, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } });
+      const w = mountHost();
+      interceptLogout(vi.fn());
+      await flushPromises();
+      expect(w.get('[data-logout-held]').text()).toContain('«Счета»');
+    });
+
+    it('a held folder and nothing else: the button says «Отключить всё равно»', async () => {
+      node.current.held = ref([{ name: 'Счета', path: 'Счета', owner: 'own' }]);
+      h.getStorageMap.mockResolvedValue({ folders: [] });
+      const w = mountHost();
+      interceptLogout(vi.fn());
+      await flushPromises();
+      expect(w.get('[data-logout-held]').text()).toContain('могут быть только на этом компьютере');
       expect(w.get('[data-logout-stop]').text()).toBe('Отключить всё равно');
     });
 

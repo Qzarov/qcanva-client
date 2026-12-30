@@ -1,6 +1,7 @@
 import { ref, type ComputedRef } from 'vue';
 import { driveApi, formatFileSize, formatUpload413Error, isGeneric413Message, isHtml413Response, type UploadConflictMode } from '../api/drive';
 import { uploadClientPreviewForItems } from '../api/clientMediaUpload';
+import { isHubDropBusy } from '../dashboard/upload-queue';
 import type { DriveUploadItem } from '../components/DriveUploadPanel.vue';
 import { useActivityJournal } from './useActivityJournal';
 import { resolveUploadConflicts } from './uploadConflictDialog';
@@ -44,7 +45,7 @@ export function useDriveUpload(options: {
     });
     uploads.value = [...newItems, ...uploads.value];
 
-    for (const item of newItems) {
+    const startJournalTask = (item: DriveUploadItem) => {
       const taskId = journal.startTask({
         kind: 'upload',
         title: item.name,
@@ -58,7 +59,8 @@ export function useDriveUpload(options: {
         },
       });
       taskIds.set(item.id, taskId);
-    }
+    };
+    for (const item of newItems) startJournalTask(item);
 
     let nextIndex = 0;
     const uploadItem = async (item: DriveUploadItem) => {
@@ -115,7 +117,20 @@ export function useDriveUpload(options: {
         } else {
           found.errorMessage = error?.message || t('driveUploadFailed');
         }
-        if (taskId) journal.failTask(taskId, found.errorMessage);
+        // Not retried by itself (the hub frees the space in minutes): the person sends it again.
+        if (isHubDropBusy(error)) {
+          found.retry = () => {
+            if (found.status !== 'error') return;
+            found.retry = undefined;
+            found.errorMessage = undefined;
+            found.progress = 0;
+            found.status = 'uploading';
+            if (taskId) journal.removeTask(taskId);
+            startJournalTask(found);
+            void uploadItem(found).then(() => options.loadCurrentFolder());
+          };
+        }
+        if (taskId) journal.failTask(taskId, found.errorMessage, found.retry);
       } finally {
         taskIds.delete(item.id);
       }

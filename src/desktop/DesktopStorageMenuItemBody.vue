@@ -11,7 +11,7 @@ import { useI18n } from '../composables/useI18n';
 import { formatBytes } from '../utils/deviceStatus';
 import { useStorageControl } from '../storage-control/useStorageControl';
 import { isDesktop, isStorageControlEnabled } from './bridge';
-import { holdStorage, thisComputerPlaceId, useStorageFlow } from './storageFlow';
+import { holdStorage, keepStorageForMenu, thisComputerPlaceId, useStorageFlow } from './storageFlow';
 import { useLocalNode } from './useLocalNode';
 
 const props = defineProps<{
@@ -32,6 +32,7 @@ const node = useLocalNode();
 // Not in a browser, not with the flag off: those keep the menu exactly as it was.
 const sc = desktop ? useStorageControl() : null;
 const flow = useStorageFlow();
+if (sc) onBeforeUnmount(keepStorageForMenu());
 const rootEl = ref<HTMLElement | null>(null);
 
 const rowId = computed(() => (props.items?.length === 1 || props.albumId

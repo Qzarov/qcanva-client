@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Cloud, Folder, House, Laptop, Server, Smartphone } from '@lucide/vue';
+import { Cloud, CloudOff, Folder, House, Laptop, Server, Smartphone } from '@lucide/vue';
 import SpaceIcon from '../SpaceIcon.vue';
 import { useI18n } from '../../composables/useI18n';
 import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
@@ -26,6 +26,12 @@ const props = defineProps<{
   rejecting: boolean;
   /** Short line under the name. */
   sub: string;
+  /** «Downloading · N files · from …», when this device is downloading now. */
+  download?: string;
+  /** The same, short enough for the hexagon. */
+  downloadShort?: string;
+  /** The hub reports `features.rules`: a folder's chip in the Q Hub cell is a button that opens the switch. */
+  hubRules?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -68,9 +74,16 @@ function dotOf(r: StorageRow): 'load' | 'wait' | 'part' | '' {
   if (c.state === 'partial') return 'part';
   return '';
 }
+function hubOff(r: StorageRow): boolean {
+  return r.hubRule?.mode === 'device_only';
+}
+/** A folder chip in the Q Hub cell opens the rule switch (rules on); every other hub chip only shows state. */
+function hubButton(r: StorageRow): boolean {
+  return isHub.value && props.hubRules === true && r.kind === 'folder';
+}
 function title(r: StorageRow): string {
   const state = placeStateLabel(r.places[props.place.id], isHub.value, t);
-  return `${name(r)}: ${state}${r.unsafe === true ? `, ${t('qcOnlyOne')}` : ''}`;
+  return `${name(r)}: ${state}${r.unsafe === true ? `, ${t('qcOnlyOne')}` : ''}${hubOff(r) ? `, ${t('qcHubOffTag')}` : ''}`;
 }
 function aria(r: StorageRow): string {
   return t('qcCellLabel').replace('{row}', name(r)).replace('{place}', props.place.name).replace('{state}', placeStateLabel(r.places[props.place.id], isHub.value, t));
@@ -95,12 +108,13 @@ function enter(e: PointerEvent, rowId: string) {
       <polygon class="b" :points="HX" />
       <polygon class="p" :points="HX" pathLength="1" stroke-dasharray="1" :stroke-dashoffset="1 - share" />
     </svg>
-    <div class="hexin">
+    <div class="hexin" :class="{ busy: download }">
       <button type="button" class="nh" :data-device-btn="place.id" aria-haspopup="dialog" @click="emit('device')">
         <component :is="icon(place)" :size="16" aria-hidden="true" />
         <span class="nhn">{{ place.name }}</span>
       </button>
       <small class="sub" :class="{ off: !online && !isThis }" data-cell-sub>{{ sub }}</small>
+      <small v-if="download" class="sub dl" :title="download" data-cell-download><span aria-hidden="true">{{ downloadShort ?? download }}</span><span class="sr">{{ download }}</span></small>
       <small v-if="isThis" class="sub this" data-cell-this>{{ t('qcThisDevice') }}</small>
       <div class="held">
         <template v-for="r in shown" :key="r.id">
@@ -110,8 +124,8 @@ function enter(e: PointerEvent, rowId: string) {
             :class="{ on: highlight === r.id, one: r.unsafe === true }"
             :aria-label="aria(r)"
             :title="title(r)"
-            :aria-haspopup="isHub ? undefined : 'dialog'"
-            :data-cell-btn="isHub ? undefined : `${r.id}|${place.id}`"
+            :aria-haspopup="isHub && !hubButton(r) ? undefined : 'dialog'"
+            :data-cell-btn="isHub && !hubButton(r) ? undefined : `${r.id}|${place.id}`"
             :data-hub-chip="isHub ? r.id : undefined"
             :data-drag-token="r.id"
             @pointerdown="emit('chipDown', $event, r.id)"
@@ -126,6 +140,8 @@ function enter(e: PointerEvent, rowId: string) {
             <span class="nm">{{ name(r) }}</span>
             <i v-if="r.unsafe === true" class="dot one" aria-hidden="true" />
             <i v-else-if="dotOf(r)" class="dot" :class="dotOf(r)" aria-hidden="true" />
+            <CloudOff v-if="hubOff(r)" class="off-i" :size="11" data-hub-off-icon aria-hidden="true" />
+            <span v-if="hubOff(r)" class="sr" data-hub-off-tag>{{ t('qcHubOffTag') }}</span>
             <span v-if="r.unsafe === true" class="sr" data-only-one>{{ t('qcOnlyOne') }}</span>
           </button>
         </template>
@@ -154,6 +170,11 @@ function enter(e: PointerEvent, rowId: string) {
 .nh:hover { background: var(--ui-glass-btn-bg); }
 .sub { max-width: 64%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ui-text-muted); margin-top: -4px; font-variant-numeric: tabular-nums; }
 .sub.this { margin-top: -6px; }
+.sub.dl { margin-top: -4px; max-width: 76%; line-height: 1.25; }
+/* One more line in the hexagon: the rest sits closer, and no line is squeezed into another. */
+.nh, .sub { flex: none; }
+.hexin.busy, .hexin.busy .held { gap: 2px; }
+.hexin.busy .chip { min-height: 22px; }
 .sub.off { color: var(--ui-warning-foreground, var(--ui-warning)); }
 /* The chips live in the area a hexagon can hold: about 64 % of its width. */
 .held { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: 62%; }

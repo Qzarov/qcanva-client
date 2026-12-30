@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same wording as hubErrRuleActive and qcHubShared of the web app (src/composables/useI18n.ts). -->
+    <string name="notification_refusal_rule_active">A folder that is not stored on Q Hub is involved, so this cannot be shared or moved. First switch on “Keep on Q Hub” for the folder that has this rule</string>
+    <string name="notification_refusal_folder_shared">Not allowed: the folder is shared with other people. Stop sharing it first</string>
+</resources>

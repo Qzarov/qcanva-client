@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DriveDevice, DriveSafety } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
-import { buildSafetyNotices, etaMs, stalledSince, type SafetyContext } from './safetySummary';
+import { buildSafetyNotices, etaMs, stalledSince, type SafetyContext, keptOnYandex } from './safetySummary';
 
 const { t, setLocale } = useI18n();
 
@@ -445,5 +445,182 @@ describe('buildSafetyNotices: rejected uploads', () => {
     expect(rejected!.hint).toBe('Попросите администратора поднять лимит');
     expect(rejected!.hintLink).toBeNull();
     expect(rejected!.lines[0]).toBe('secret.dat (5 MB) — сервер отказал');
+  });
+});
+
+describe('files the person chose not to keep on Q Hub', () => {
+  const offHub = { deviceOnlyFiles: 2, deviceOnlyBytes: 2 * MB };
+  const all = (n: ReturnType<typeof buildSafetyNotices>) => n.flatMap((x) => [x.title, ...x.lines, x.hint ?? '']).join(' | ');
+
+  it('are not promised an upload, and are said separately', () => {
+    const n = buildSafetyNotices(safety(offHub), ctx([], 'ru'));
+    expect(n).toHaveLength(1);
+    expect(n[0]!.lines).toEqual([
+      expect.stringContaining('118'),
+      expect.stringMatching(/^Не загружаются на сервер по выбору «не на Q Hub»: 2 файла \(2.* MB\)$/),
+    ]);
+  });
+
+  it('«everything will have a copy» is not said about them', () => {
+    const n = buildSafetyNotices(safety({ ...offHub, uploading: { files: 1, bytes: MB } }), ctx([], 'ru'));
+    expect(all(n)).toContain('Не загружаются на сервер по выбору «не на Q Hub»: 2 файла');
+    expect(all(n)).not.toContain('у каждого файла будет копия на сервере.');
+  });
+
+  it('without the number nothing changes', () => {
+    expect(all(buildSafetyNotices(safety(), ctx([], 'ru')))).not.toContain('не на Q Hub');
+  });
+});
+
+describe('buildSafetyNotices: a device listed only for files under «не на Q Hub»', () => {
+  const offOnly = { nodeId: 'd2', name: 'Offline laptop', kind: 'pc', lastSeenAt: ago(3 * HOUR), files: 0, bytes: 0, offHubOnlyHereFiles: 4, offHubOnlyHereBytes: 4 * MB };
+  const holder = { nodeId: 'd1', name: 'Work PC', kind: 'pc', lastSeenAt: ago(5_000), files: 2, bytes: 2 * MB, offHubOnlyHereFiles: 7, offHubOnlyHereBytes: 7 * MB };
+
+  it('is not named in the lines or the hint, and their files are not promised an upload', () => {
+    const s = safety({ notOnHub: { files: 2, bytes: 2 * MB, devices: [offOnly, holder], nowhere: { files: 0, bytes: 0 } } });
+    const [n] = buildSafetyNotices(s, ctx([device({ id: 'd1', name: 'Work PC' })], 'ru'));
+    expect(n!.lines).toHaveLength(1);
+    expect(n!.lines[0]).toContain('Work PC: 2 файла (2 MB)');
+    expect(JSON.stringify(n)).not.toContain('Offline laptop');
+  });
+
+  it('does not make lost files look recoverable by being offline', () => {
+    const s = safety({ notOnHub: { files: 1, bytes: MB, devices: [offOnly], nowhere: { files: 1, bytes: MB } } });
+    expect(buildSafetyNotices(s, ctx([], 'ru'))[0]).toMatchObject({ id: 'nowhere', isLost: true });
+  });
+});
+
+describe('buildSafetyNotices: refused because the folder is held', () => {
+  const refused = (...reasons: string[]) => device({
+    id: 'd1', name: 'Work PC',
+    syncStatus: {
+      rejectedFiles: reasons.length, rejectedBytes: reasons.length * MB,
+      rejected: reasons.map((reason, i) => ({ name: `f${i}`, path: `f${i}`, sizeBytes: MB, reason })),
+    } as never,
+  });
+  const notice = (d: DriveDevice) => buildSafetyNotices(safety(), ctx([d], 'ru', { isAdmin: true }))[0]!;
+
+  it.each(['rule_foreign_folder', 'hub_rule_active', 'folder_shared', 'hub_rule_device_only'])('names the reason (%s), with no advice to raise a limit', (code) => {
+    const n = notice(refused(code));
+    const foreign = code === 'rule_foreign_folder';
+    expect(n.lines[0]).toContain(foreign ? '— под «не на Q Hub», перенесено в общую папку' : '— перенос не принят: «не на Q Hub» и общий доступ несовместимы');
+    expect(n.hint).toBe(foreign ? 'Верните папку на прежнее место или снимите «не на Q Hub».' : 'Верните на прежнее место или снимите «не на Q Hub».');
+    expect(n.hintLink ?? null).toBeNull();
+  });
+
+  it('keeps the limit advice when another file needs it', () => {
+    expect(notice(refused('folder_shared', 'quota')).hint).toBe('Поднимите лимит в админке');
+  });
+});
+
+describe('buildSafetyNotices: a held folder on this computer', () => {
+  const held = [{ name: 'Счета', path: 'a/Счета', owner: 'own' as const }, { name: 'Фото', path: 'Фото', owner: 'other' as const }];
+
+  it('never says all files are safe', () => {
+    const [n, ...rest] = buildSafetyNotices(safety(), ctx([], 'ru', { held }));
+    expect(rest).toEqual([]);
+    expect(n).toMatchObject({ id: 'held', level: 'attention', title: 'Часть файлов может быть только на этом компьютере' });
+    expect(n!.lines).toEqual(['Не отправляются на сервер: «Счета», «Фото».']);
+  });
+
+  it('keeps the upload in progress, without promising a copy of every file', () => {
+    const notices = buildSafetyNotices(safety({ uploading: { files: 1, bytes: MB } }), ctx([], 'ru', { held }));
+    expect(notices.map((n) => n.id)).toEqual(['held', 'uploading']);
+    expect(notices[1]!.lines[0]).toContain('на сервере будут копии остальных файлов');
+  });
+
+  it('is word for word as before without held folders', () => {
+    expect(buildSafetyNotices(safety(), ctx([], 'ru', { held: [] }))[0]!.title).toBe('Все файлы в сохранности');
+  });
+});
+
+describe('buildSafetyNotices: one copy of files under «не на Q Hub»', () => {
+  const laptop = { nodeId: 'd1', name: 'Laptop', kind: 'pc', lastSeenAt: ago(HOUR), files: 0, bytes: 0, offHubOnlyHereFiles: 3, offHubOnlyHereBytes: 3 * MB };
+  const kept = safety({ files: 120, deviceOnlyFiles: 3, deviceOnlyBytes: 3 * MB, notOnHub: { files: 0, bytes: 0, devices: [laptop], nowhere: { files: 0, bytes: 0 } } });
+
+  it('is attention, with the device named, when the rule requires more', () => {
+    const notices = buildSafetyNotices(kept, ctx([], 'ru', { belowRequired: 3 }));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ id: 'below', level: 'attention', title: '3 файла под «не на Q Hub» хранятся в меньшем числе копий, чем требует правило' });
+    expect(notices[0]!.lines[0]).toBe('Только на «Laptop»: 3 файла (3 MB)');
+    expect(buildSafetyNotices(kept, ctx([], 'ru', { belowRequired: 1 }))[0]!.title).toBe('1 файл под «не на Q Hub» хранится в меньшем числе копий, чем требует правило');
+    expect(buildSafetyNotices(kept, ctx([], 'en', { belowRequired: 3 }))[0]!.title).toBe('Under “not on Q Hub”, with fewer copies than the rule requires: 3 files');
+  });
+
+  it('is attention without a device when none is known', () => {
+    const [n] = buildSafetyNotices(safety(), ctx([], 'ru', { belowRequired: 2 }));
+    expect(n).toMatchObject({ id: 'below', level: 'attention' });
+    expect(n!.lines).toEqual([]);
+  });
+
+  it('is calm, not «all safe», when one copy is the person’s choice', () => {
+    const [n] = buildSafetyNotices(kept, ctx([], 'ru', { belowRequired: 0 }));
+    expect(n).toMatchObject({ id: 'choice', level: 'ok', title: '3 файла (3 MB) есть только на одном устройстве — так вы выбрали' });
+    expect(n!.lines[0]).toBe('Только на «Laptop»: 3 файла (3 MB)');
+    expect(JSON.stringify(n)).not.toContain('Все файлы в сохранности');
+    expect(buildSafetyNotices(kept, ctx([], 'en', { belowRequired: 0 }))[0]!.title).toBe('On one device only, by your choice: 3 files (3 MB)');
+  });
+
+  it('does not claim a choice while the rules’ counts are not known', () => {
+    const [n] = buildSafetyNotices(kept, ctx([], 'ru', { belowRequired: null }));
+    expect(n).toMatchObject({ level: 'attention', title: '3 файла (3 MB) есть только на одном устройстве' });
+  });
+
+  it('stays «all safe» when every kept-off file has its copies', () => {
+    const fine = safety({ deviceOnlyFiles: 3, deviceOnlyBytes: 3 * MB });
+    expect(buildSafetyNotices(fine, ctx([], 'ru', { belowRequired: 0 }))[0]!.title).toBe('Все файлы в сохранности');
+  });
+});
+
+describe('files of Yandex Disk folders', () => {
+  const nums = (yandexConfirmedFiles: number, yandexUnconfirmedFiles: number) => ({
+    yandexConfirmedFiles, yandexConfirmedBytes: yandexConfirmedFiles * MB,
+    yandexUnconfirmedFiles, yandexUnconfirmedBytes: yandexUnconfirmedFiles * MB,
+  });
+
+  it('are not said to have a copy on the server when they are kept on Yandex only', () => {
+    const list = buildSafetyNotices(safety({ files: 10, bytes: 10 * MB, onHub: { files: 7, bytes: 7 * MB }, ...nums(3, 0), yandexOffHubFiles: 3, yandexOffHubBytes: 3 * MB, yandexDevices: [] }), ctx([], 'ru'));
+    expect(list).toHaveLength(1);
+    expect(list[0]!.lines).toEqual([
+      '7 файлов (7 MB) — копия каждого хранится на сервере Q Space.',
+      'На Яндекс Диске, без копии на Q Hub: 3 файла (3 MB)',
+    ]);
+  });
+
+  it('are counted as kept on Yandex only by the hub\'s own number, and never more than the totals leave', () => {
+    const base = { files: 10, bytes: 10 * MB, onHub: { files: 7, bytes: 7 * MB }, ...nums(3, 0) };
+    expect(keptOnYandex(safety(base))).toEqual({ files: 0, bytes: 0 });
+    // Without a rule the same files are «not on the server» already.
+    const unruled = { ...base, notOnHub: { files: 3, bytes: 3 * MB, devices: [], nowhere: { files: 0, bytes: 0 } }, yandexOffHubFiles: 3, yandexOffHubBytes: 3 * MB };
+    expect(keptOnYandex(safety(unruled))).toEqual({ files: 0, bytes: 0 });
+  });
+
+  it('that have not reached it under the rule are said so, per device, and never «all safe»', () => {
+    const list = buildSafetyNotices(safety(), ctx([device({ id: 'd1', name: 'Work PC' })], 'ru', {
+      ruledYandex: { files: 2, bytes: 2 * MB, devices: [{ nodeId: 'd1', files: 2, bytes: 2 * MB }] },
+    }));
+    expect(list.map((n) => n.id)).toEqual(['yandex']);
+    expect(list[0]).toMatchObject({ level: 'attention', title: 'Ещё не дошли до Яндекс Диска: 2 файла (2 MB)' });
+    expect(list[0]!.lines).toEqual(['Work PC: 2 файла (2 MB)', 'Копии на Q Hub у этих файлов нет.']);
+  });
+
+  it('are never «all safe» under a rule while the map has not said how many are under it', () => {
+    const open = safety({ deviceOnlyFiles: 2, deviceOnlyBytes: 2 * MB, ...nums(0, 2), yandexDevices: [] });
+    for (const ruledYandex of [undefined, null]) {
+      const list = buildSafetyNotices(open, ctx([], 'ru', { ruledYandex }));
+      expect(list.map((n) => n.id)).toEqual(['yandex']);
+      expect(list[0]).toMatchObject({ level: 'attention', title: 'Пока не известно, все ли файлы из папок Яндекс Диска дошли до него' });
+      expect(list[0]!.lines.join(' ')).toContain('не на Q Hub');
+    }
+    const none = { files: 0, bytes: 0, devices: [] };
+    expect(buildSafetyNotices(open, ctx([], 'ru', { ruledYandex: none })).map((n) => n.id)).toEqual(['ok']);
+  });
+
+  it('add nothing without the rule, whatever the summary counts', () => {
+    expect(buildSafetyNotices(safety({ ...nums(0, 2), yandexDevices: [] }), ctx([], 'ru')).map((n) => n.id)).toEqual(['ok']);
+  });
+
+  it('change nothing for a hub without the numbers', () => {
+    expect(buildSafetyNotices(safety(), ctx([])).map((n) => n.id)).toEqual(['ok']);
   });
 });
