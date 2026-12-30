@@ -92,6 +92,10 @@ html[data-winter='on'] [data-winter-frost]:not(:has(> .wl-ice-rime))::before {
   transition: opacity 300ms ease;
 }
 
+.wl-snow-canvas[data-cover='edge'] {
+  height: 78px;
+}
+
 .wl-snow-canvas[data-snowdrift-edge='bottom'] {
   top: auto;
   bottom: -14px;
