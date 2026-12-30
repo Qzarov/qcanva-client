@@ -3242,6 +3242,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/photos/faces/{faceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["FacesController_updateFace"];
+        trace?: never;
+    };
+    "/api/photos/faces/{faceId}/crop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["FacesController_crop"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/photos/feed/items": {
         parameters: {
             query?: never;
@@ -3288,6 +3320,102 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["PhotoDetailsController_patch"];
+        trace?: never;
+    };
+    "/api/photos/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PeopleController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/photos/people/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PeopleController_getOne"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["PeopleController_update"];
+        trace?: never;
+    };
+    "/api/photos/people/{id}/faces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PeopleController_faces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/photos/people/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PeopleController_merge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/photos/people/{id}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PeopleController_split"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/photos/people/{id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PeopleController_thumbnail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/photos/search": {
@@ -3542,6 +3670,22 @@ export interface paths {
         put?: never;
         post: operations["PublicSharesController_mountToken"];
         delete: operations["PublicSharesController_unmountToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/relative-asset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_getRelativeAsset"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4189,6 +4333,38 @@ export interface paths {
         put: operations["TextDocumentsController_update"];
         post?: never;
         delete: operations["TextDocumentsController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/text-documents/{id}/attachment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TextDocumentsController_getAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/text-documents/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TextDocumentsController_uploadAttachment"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5255,6 +5431,12 @@ export interface components {
             /** @enum {string} */
             kind: "canvas" | "text-document" | "html-document" | "board" | "sheet" | "wishlist";
         };
+        FaceBoxDto: {
+            x1: number;
+            x2: number;
+            y1: number;
+            y2: number;
+        };
         FolderNameDto: Record<string, never>;
         FromToDto: Record<string, never>;
         GenerateDto: Record<string, never>;
@@ -5431,6 +5613,13 @@ export interface components {
             email: string;
             identifier: string;
         };
+        MergePeopleBodyDto: {
+            sourceIds: string[];
+        };
+        MergePeopleResponseDto: {
+            mergedCount: number;
+            person: components["schemas"]["PersonSummaryDto"];
+        };
         MountAlbumsResponseDto: {
             albumIds: string[];
             inSharedWithMe: boolean;
@@ -5548,6 +5737,94 @@ export interface components {
             items: components["schemas"]["OutgoingShareItemDto"][];
         };
         PathDto: Record<string, never>;
+        PeopleIndexingStatusDto: {
+            pendingClusterFaces: number;
+            pendingPhotos: number;
+            scannedPhotos: number;
+            totalPhotos: number;
+        };
+        PeopleListResponseDto: {
+            hiddenCount: number;
+            indexing: components["schemas"]["PeopleIndexingStatusDto"];
+            people: components["schemas"]["PersonSummaryDto"][];
+            unnamedCount: number;
+        };
+        PersonDetailsDto: {
+            /** @example 1998-05-12 */
+            birthDate: string | null;
+            count: number;
+            /** Format: uuid */
+            coverFaceId: string | null;
+            hidden: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            latestTakenAt?: string | null;
+            matchedFileIds?: string[];
+            mergeSuggestions?: components["schemas"]["PersonMergeSuggestionDto"][];
+            name: string;
+            ownCount: number;
+            pinned: boolean;
+            sharedCount: number;
+            thumbUrl: string | null;
+        };
+        PersonFaceItemDto: {
+            /** Format: uuid */
+            faceId: string;
+            /** Format: uuid */
+            fileId: string;
+            hash: string;
+            score: number;
+            /** Format: date-time */
+            takenAt: string | null;
+            thumbUrl: string;
+        };
+        PersonFacesResponseDto: {
+            faces: components["schemas"]["PersonFaceItemDto"][];
+            nextCursor: string | null;
+        };
+        PersonMergeSuggestionDto: {
+            count: number;
+            distance: number;
+            name: string;
+            /** Format: uuid */
+            personId: string;
+            thumbUrl: string | null;
+        };
+        PersonSummaryDto: {
+            /** @example 1998-05-12 */
+            birthDate: string | null;
+            count: number;
+            /** Format: uuid */
+            coverFaceId: string | null;
+            hidden: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            latestTakenAt?: string | null;
+            matchedFileIds?: string[];
+            name: string;
+            ownCount: number;
+            pinned: boolean;
+            sharedCount: number;
+            thumbUrl: string | null;
+        };
+        PhotoFaceDto: {
+            box: components["schemas"]["FaceBoxDto"];
+            cropUrl: string;
+            /** Format: uuid */
+            faceId: string;
+            imageHeight: number;
+            imageWidth: number;
+            personHidden: boolean;
+            /** Format: uuid */
+            personId: string | null;
+            personName: string | null;
+            personPhotoCount: number;
+            score: number;
+            /** @enum {string} */
+            source: "ml" | "manual" | "immich_import";
+        };
         PushDeviceResponseDto: {
             deviceLabel?: string | null;
             /** Format: uuid */
@@ -5635,6 +5912,15 @@ export interface components {
         RevokeInteractiveTemplateDto: Record<string, never>;
         RevokeTextDocumentDto: Record<string, never>;
         RoleDto: Record<string, never>;
+        SearchPhotosBodyDto: {
+            /** Format: uuid */
+            albumId?: string | null;
+            cursor?: string | null;
+            limit?: number;
+            personIds?: string[];
+            query: string;
+            shared?: boolean;
+        };
         SetHistoryAccessDto: Record<string, never>;
         SetPluginDto: Record<string, never>;
         SetRoleDto: Record<string, never>;
@@ -5833,6 +6119,16 @@ export interface components {
             /** @description True when more than 500 items matched and the list was cut */
             truncated: boolean;
         };
+        SplitPersonBodyDto: {
+            faceIds: string[];
+            newPersonName?: string;
+            /** Format: uuid */
+            targetPersonId?: string | null;
+        };
+        SplitPersonResponseDto: {
+            movedCount: number;
+            targetPerson: components["schemas"]["PersonSummaryDto"] | null;
+        };
         TelegramCodeDto: {
             code: string;
             codeVerifier: string;
@@ -5943,6 +6239,12 @@ export interface components {
         };
         UpdateCanvasDto: Record<string, never>;
         UpdateDocumentDto: Record<string, never>;
+        UpdateFaceBodyDto: {
+            dismissed: boolean;
+            newPersonName: string;
+            /** Format: uuid */
+            personId: string | null;
+        };
         UpdateHistoryAccessDto: Record<string, never>;
         UpdateMcpTokenDto: {
             actions: string[];
@@ -5962,6 +6264,15 @@ export interface components {
             inSharedWithMe: boolean;
             /** @description Albums to remove the mount from */
             remove: string[];
+        };
+        UpdatePersonBodyDto: {
+            /** @example 1998-05-12 */
+            birthDate: string | null;
+            /** Format: uuid */
+            coverFaceId: string;
+            hidden: boolean;
+            name: string;
+            pinned: boolean;
         };
         UpdatePlanDto: Record<string, never>;
         UpdateRulerSettingsDto: Record<string, never>;
@@ -6093,6 +6404,8 @@ export interface components {
             /** Format: date-time */
             modifiedAt: string;
             name: string;
+            ownerId: string;
+            ownerName: string | null;
             previewSrc?: string;
             processed: boolean;
             share: components["schemas"]["YandexFeedItemShareDto"] | null;
@@ -12573,7 +12886,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description SSE stream emitting snapshot, notification, and notification.updated events */
+            /** @description SSE stream emitting snapshot, notification, notification.updated and access.changed events */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13248,9 +13561,61 @@ export interface operations {
             };
         };
     };
+    FacesController_updateFace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                faceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFaceBodyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoFaceDto"];
+                };
+            };
+        };
+    };
+    FacesController_crop: {
+        parameters: {
+            query?: {
+                t?: string;
+            };
+            header?: never;
+            path: {
+                faceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     FeedController_items: {
         parameters: {
             query?: {
+                /** @description Comma-separated person UUIDs (1..10, AND semantics for photos containing all listed people) */
+                personIds?: unknown;
+                /** @description Up to two of date, folder, album, size, owner (default: date); non-date keys must be in sort */
+                levels?: unknown;
+                /** @description Comma-separated key:dir[:sub]; keys date, folder, album, size, owner (owner takes no sub: own files first, then by name) */
+                sort?: unknown;
                 /** @description Comma-separated feed sources: qspace, yandex (default: qspace) */
                 sources?: unknown;
             };
@@ -13273,6 +13638,12 @@ export interface operations {
     FeedController_summary: {
         parameters: {
             query?: {
+                /** @description Comma-separated person UUIDs (1..10, AND semantics for photos containing all listed people) */
+                personIds?: unknown;
+                /** @description Up to two of date, folder, album, size, owner (default: date); non-date keys must be in sort */
+                levels?: unknown;
+                /** @description Comma-separated key:dir[:sub]; keys date, folder, album, size, owner (owner takes no sub: own files first, then by name) */
+                sort?: unknown;
                 /** @description Set to 1 or true to force a fresh Yandex Disk indexing pass, bypassing error cooldown */
                 retryYandex?: unknown;
                 /** @description Comma-separated feed sources: qspace, yandex (default: qspace) */
@@ -13332,6 +13703,27 @@ export interface operations {
                             favorite: boolean;
                             rating: number | null;
                         };
+                        faces?: {
+                            box: {
+                                x1: number;
+                                x2: number;
+                                y1: number;
+                                y2: number;
+                            };
+                            cropUrl: string;
+                            /** Format: uuid */
+                            faceId: string;
+                            imageHeight: number;
+                            imageWidth: number;
+                            personHidden: boolean;
+                            /** Format: uuid */
+                            personId: string | null;
+                            personName: string | null;
+                            personPhotoCount: number;
+                            score: number;
+                            /** @enum {string} */
+                            source: "ml" | "manual" | "immich_import";
+                        }[];
                         folderPath: {
                             id: string;
                             name: string;
@@ -13420,6 +13812,181 @@ export interface operations {
             };
         };
     };
+    PeopleController_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                q?: string;
+                search?: string;
+                includeUnnamed?: boolean;
+                includeHidden?: boolean;
+                includeFileIds?: boolean;
+                section?: "library" | "photos" | "favorites" | "mine" | "recent";
+                folderId?: string;
+                albumId?: string;
+                spaceId?: string;
+                scope?: "all" | "mine";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleListResponseDto"];
+                };
+            };
+        };
+    };
+    PeopleController_getOne: {
+        parameters: {
+            query?: {
+                scope?: "all" | "mine";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonDetailsDto"];
+                };
+            };
+        };
+    };
+    PeopleController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePersonBodyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonSummaryDto"];
+                };
+            };
+        };
+    };
+    PeopleController_faces: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonFacesResponseDto"];
+                };
+            };
+        };
+    };
+    PeopleController_merge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergePeopleBodyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergePeopleResponseDto"];
+                };
+            };
+        };
+    };
+    PeopleController_split: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitPersonBodyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitPersonResponseDto"];
+                };
+            };
+        };
+    };
+    PeopleController_thumbnail: {
+        parameters: {
+            query?: {
+                t?: string;
+                scope?: "all" | "mine";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     SearchController_search: {
         parameters: {
             query?: never;
@@ -13427,7 +13994,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchPhotosBodyDto"];
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -13923,6 +14494,34 @@ export interface operations {
                     "application/json": {
                         ok: boolean;
                     };
+                };
+            };
+        };
+    };
+    PublicSharesController_getRelativeAsset: {
+        parameters: {
+            query: {
+                path: string;
+                fromFileId?: string;
+                fromPath?: string;
+                sourceId?: string;
+                itemId?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "image/*": string;
                 };
             };
         };
@@ -14621,6 +15220,8 @@ export interface operations {
                 addedBy?: string;
                 exts?: string;
                 owners?: string;
+                /** @description 1 — only what was added on its own (files, resources, Yandex files, mounts), not the content of source folders */
+                direct?: string;
             };
             header?: never;
             path: {
@@ -15169,6 +15770,68 @@ export interface operations {
                     "application/json": {
                         deleted: boolean;
                         id: string;
+                    };
+                };
+            };
+        };
+    };
+    TextDocumentsController_getAttachment: {
+        parameters: {
+            query: {
+                snapshotId?: string;
+                token?: string;
+                t?: string;
+                path: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "image/*": string;
+                };
+            };
+        };
+    };
+    TextDocumentsController_uploadAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        fileName: string;
+                        mime: string;
+                        sizeBytes: number;
+                        src: string;
+                        /** @enum {string} */
+                        storage: "qdisk" | "yandex" | "hub_legacy";
                     };
                 };
             };

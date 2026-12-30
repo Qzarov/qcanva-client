@@ -10,6 +10,7 @@ import {
 import {
   downloadMarkdownBlob,
   fetchMarkdownTextFromUrl,
+  isSafeMarkdownImageSrc,
   renderMarkdownDocument,
   renderMarkdownForEditor,
 } from './markdown-viewer';
@@ -299,5 +300,103 @@ describe('renderMarkdownForEditor', () => {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     expect(doc.querySelector('aside[data-variant="warning"]')).not.toBeNull();
     expect(doc.querySelector('blockquote')).toBeNull();
+  });
+});
+
+describe('T-048 relative images and Obsidian embeds in markdown-viewer', () => {
+  it('allows safe relative raster paths in isSafeMarkdownImageSrc and rejects traversal, schemes, and SVG', () => {
+    expect(isSafeMarkdownImageSrc('attachments/фото.jpg')).toBe(true);
+    expect(isSafeMarkdownImageSrc('./attachments/Схема%20сети.png')).toBe(true);
+    expect(isSafeMarkdownImageSrc('photo.webp')).toBe(true);
+
+    expect(isSafeMarkdownImageSrc('../secret.png')).toBe(false);
+    expect(isSafeMarkdownImageSrc('attachments/%2e%2e/secret.png')).toBe(false);
+    expect(isSafeMarkdownImageSrc('attachments\\photo.png')).toBe(false);
+    expect(isSafeMarkdownImageSrc('attachments/xss.svg')).toBe(false);
+    expect(isSafeMarkdownImageSrc('file:///etc/passwd.png')).toBe(false);
+    expect(isSafeMarkdownImageSrc('disk:/attachments/a.png')).toBe(false);
+    expect(isSafeMarkdownImageSrc('javascript:alert(1)')).toBe(false);
+  });
+
+  it('parses Obsidian image embeds, keeps non-image embeds and code untouched, and resolves relative URLs', () => {
+    const md = [
+      'Before ![[Другая заметка]] and ![[Заметка#Заголовок]] and ![[doc.pdf]]',
+      '',
+      '![[photo.png|640]]',
+      '',
+      '![[attachments/схема сети.png|Архитектура|480]]',
+      '',
+      '![Подпись](attachments/фото.jpg)',
+      '',
+      'Inline code `![[in-code.png]]` and unsafe ![[../secret.png]] and ![[evil.svg]]',
+      '',
+      '```md',
+      '![[fenced.png]]',
+      '```',
+    ].join('\n');
+
+    const resolvedCalls: string[] = [];
+    const result = renderMarkdownDocument(md, {
+      resolveImageSrc: (relPath) => {
+        resolvedCalls.push(relPath);
+        return `/api/s/tok-1/relative-asset?path=${encodeURIComponent(relPath)}&fromFileId=f-1`;
+      },
+    });
+
+    const doc = new DOMParser().parseFromString(result.html, 'text/html');
+    const imgs = Array.from(doc.querySelectorAll('img'));
+    expect(imgs).toHaveLength(3);
+    expect(imgs[0]!.getAttribute('src')).toBe('/api/s/tok-1/relative-asset?path=photo.png&fromFileId=f-1');
+    expect(imgs[0]!.getAttribute('width')).toBe('640');
+    expect(imgs[0]!.getAttribute('alt')).toBe('');
+    // Read-only viewer strips editor-only data-raw-embed
+    expect(imgs[0]!.getAttribute('data-raw-embed')).toBeNull();
+
+    expect(imgs[1]!.getAttribute('src')).toBe(
+      `/api/s/tok-1/relative-asset?path=${encodeURIComponent('attachments/схема сети.png')}&fromFileId=f-1`,
+    );
+    expect(imgs[1]!.getAttribute('alt')).toBe('Архитектура');
+    expect(imgs[1]!.getAttribute('width')).toBe('480');
+
+    expect(imgs[2]!.getAttribute('src')).toBe(
+      `/api/s/tok-1/relative-asset?path=${encodeURIComponent('attachments/фото.jpg')}&fromFileId=f-1`,
+    );
+    expect(imgs[2]!.getAttribute('alt')).toBe('Подпись');
+
+    expect(resolvedCalls).toEqual(['photo.png', 'attachments/схема сети.png', 'attachments/фото.jpg']);
+    expect(result.html).toContain('![[Другая заметка]]');
+    expect(result.html).toContain('![[Заметка#Заголовок]]');
+    expect(result.html).toContain('![[doc.pdf]]');
+    expect(result.html).toContain('<code>![[in-code.png]]</code>');
+    expect(result.html).toContain('![[fenced.png]]');
+    expect(result.html).toContain('![[../secret.png]]');
+    expect(result.html).toContain('![[evil.svg]]');
+  });
+
+  it('strips src when resolveImageSrc returns null (e.g. single-file share without folder access)', () => {
+    const result = renderMarkdownDocument('![](attachments/pic.png)\n\n![[other.jpg]]', {
+      resolveImageSrc: () => null,
+    });
+    const doc = new DOMParser().parseFromString(result.html, 'text/html');
+    for (const img of Array.from(doc.querySelectorAll('img'))) {
+      expect(img.getAttribute('src')).toBeNull();
+    }
+  });
+
+  it('preserves validated data-raw-embed and unescaped Cyrillic relative src in renderMarkdownForEditor, blocking forged embeds', () => {
+    const html = renderMarkdownForEditor([
+      '![[attachments/моё фото.png|640]]',
+      '![Alt](attachments/фото.jpg)',
+      '<img src="attachments/a.png" data-raw-embed="javascript:alert(1)">',
+      '<img src="attachments/b.png" data-raw-embed="![[../escape.png]]">',
+    ].join('\n\n'));
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const imgs = Array.from(doc.querySelectorAll('img'));
+    expect(imgs[0]!.getAttribute('src')).toBe('attachments/моё%20фото.png');
+    expect(imgs[0]!.getAttribute('data-raw-embed')).toBe('![[attachments/моё фото.png|640]]');
+    expect(imgs[1]!.getAttribute('src')).toBe('attachments/фото.jpg');
+    expect(imgs[1]!.getAttribute('data-raw-embed')).toBeNull();
+    expect(imgs[2]!.getAttribute('data-raw-embed')).toBeNull();
+    expect(imgs[3]!.getAttribute('data-raw-embed')).toBeNull();
   });
 });

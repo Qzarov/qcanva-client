@@ -1,8 +1,15 @@
 import { markdownMetaEnabled } from './markdown-meta-enabled';
 import DOMPurify from 'dompurify';
-import { marked, type TokensList } from 'marked';
+import { Marked, type TokensList } from 'marked';
 import { DOCUMENT_NODES } from './document-nodes';
 import { downloadFileFromUrl } from '../api/drive';
+import {
+  encodeMarkdownImagePath,
+  isSafeRelativeImagePath,
+  isValidRawEmbed,
+  normalizeSafeRelativeImagePath,
+  parseObsidianImageEmbed,
+} from '../canvas/imageUrls';
 
 export type MarkdownHeading = {
   id: string;
@@ -17,6 +24,12 @@ export type RenderedMarkdownDocument = {
 
 export type RenderMarkdownOptions = {
   forEditor?: boolean;
+  /**
+   * Optional resolver for safe relative Markdown image paths (e.g. `attachments/photo.jpg`,
+   * Obsidian `![[photo.jpg]]`). Returning `null` or `""` strips `src` so unresolvable
+   * relative assets (such as single-file public shares) do not fire broken SPA requests.
+   */
+  resolveImageSrc?: (relativePath: string) => string | null;
 };
 
 const MARKDOWN_ALLOWED_TAGS = [
@@ -38,6 +51,7 @@ const MARKDOWN_ALLOWED_ATTR = [
   'start', 'colspan', 'rowspan', 'align', 'open',
   'width', 'height', 'loading', 'decoding', 'referrerpolicy',
   'data-md-callout',
+  'data-raw-embed',
 ];
 
 const MARKDOWN_FORBIDDEN_TAGS = [
@@ -67,14 +81,68 @@ function isSafeMarkdownHref(raw: string): boolean {
 }
 
 export function isSafeMarkdownImageSrc(raw: string): boolean {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
   const normalized = normalizeUrlForCheck(raw);
   if (!normalized) return false;
   if (normalized.startsWith('//') || normalized.startsWith('/\\') || normalized.startsWith('\\')) return false;
   if (normalized.startsWith('/')) return true;
   const lower = normalized.toLowerCase();
   if (lower.startsWith('http://') || lower.startsWith('https://')) return true;
-  return SAFE_DATA_IMAGE_RE.test(normalized);
+  if (SAFE_DATA_IMAGE_RE.test(normalized)) return true;
+  return isSafeRelativeImagePath(trimmed);
 }
+
+type ObsidianImageToken = {
+  type: 'obsidianImage';
+  raw: string;
+  src: string;
+  alt: string;
+  width: number | null;
+  height: number | null;
+};
+
+const OBSIDIAN_EMBED_TOKEN_RE = /^!\[\[[^\]\r\n]{1,508}\]\]/;
+
+const markdownParser = new Marked({ gfm: true, breaks: true, async: false });
+markdownParser.use({
+  extensions: [
+    {
+      name: 'obsidianImage',
+      level: 'inline',
+      start(src: string) {
+        const index = src.indexOf('![[');
+        return index === -1 ? undefined : index;
+      },
+      tokenizer(src: string): ObsidianImageToken | undefined {
+        const match = OBSIDIAN_EMBED_TOKEN_RE.exec(src);
+        if (!match) return undefined;
+        const parsed = parseObsidianImageEmbed(match[0]);
+        if (!parsed) return undefined;
+        return {
+          type: 'obsidianImage',
+          raw: parsed.raw,
+          src: parsed.src,
+          alt: parsed.alt,
+          width: parsed.width,
+          height: parsed.height,
+        };
+      },
+      renderer(token) {
+        const { raw, src, alt, width, height } = token as unknown as ObsidianImageToken;
+        const attrs = [
+          `src="${escapeHtmlFallback(src)}"`,
+          `alt="${escapeHtmlFallback(alt)}"`,
+          `data-raw-embed="${escapeHtmlFallback(raw)}"`,
+        ];
+        if (width !== null) attrs.push(`width="${width}"`);
+        if (height !== null) attrs.push(`height="${height}"`);
+        return `<img ${attrs.join(' ')}>`;
+      },
+    },
+  ],
+});
 
 function escapeHtmlFallback(value: string): string {
   return value
@@ -279,7 +347,7 @@ export function markdownFooterOffset(source: string, tokens?: TokensList): numbe
     if (meta?.version !== 1 || Object.keys(meta).length !== 2 || !Array.isArray(meta.blocks) ||
         meta.blocks.length > 3200 || !meta.blocks.every(isBlockEntry)) return -1;
     // A footer-shaped suffix inside an unterminated code fence is still code.
-    const blocks = tokens ?? marked.lexer(source);
+    const blocks = tokens ?? markdownParser.lexer(source);
     const last = blocks[blocks.length - 1];
     return last?.type === 'html' && last.raw.trimEnd() === footer.replace(/\r\n/g, '\n').trimEnd() ? start : -1;
   } catch {
@@ -296,8 +364,7 @@ export function renderMarkdownDocument(
   options?: RenderMarkdownOptions,
 ): RenderedMarkdownDocument {
   const raw = (markdown ?? '').replace(/^\uFEFF/, '');
-  const parseOptions = { gfm: true, breaks: true };
-  const tokens = marked.lexer(raw, parseOptions);
+  const tokens = markdownParser.lexer(raw);
   const footer = markdownFooterOffset(raw, tokens);
   if (footer >= 0) tokens.pop();
   const source = footer < 0 ? raw : raw.slice(0, footer);
@@ -305,7 +372,7 @@ export function renderMarkdownDocument(
     return { html: '', headings: [] };
   }
 
-  const parsed = marked.parser(tokens, parseOptions);
+  const parsed = markdownParser.parser(tokens);
   const withCallouts = transformCallouts(parsed);
 
   if (!DOMPurify.isSupported || typeof document === 'undefined') {
@@ -321,6 +388,10 @@ export function renderMarkdownDocument(
       }
     } else if (tag === 'img' && attrName === 'src') {
       if (!isSafeMarkdownImageSrc(data.attrValue)) {
+        data.keepAttr = false;
+      }
+    } else if (attrName === 'data-raw-embed') {
+      if (tag !== 'img' || !options?.forEditor || !isValidRawEmbed(data.attrValue)) {
         data.keepAttr = false;
       }
     }
@@ -363,10 +434,29 @@ export function renderMarkdownDocument(
       }
     } else if (tag === 'img') {
       const src = el.getAttribute('src');
-      if (src !== null && !isSafeMarkdownImageSrc(src)) {
-        el.removeAttribute('src');
-      } else if (src !== null && /^https?:\/\//i.test(normalizeUrlForCheck(src))) {
-        el.setAttribute('referrerpolicy', 'no-referrer');
+      if (src !== null) {
+        if (!isSafeMarkdownImageSrc(src)) {
+          el.removeAttribute('src');
+        } else if (isSafeRelativeImagePath(src)) {
+          const normalizedRel = normalizeSafeRelativeImagePath(src);
+          if (!normalizedRel) {
+            el.removeAttribute('src');
+          } else if (options?.resolveImageSrc) {
+            const resolved = options.resolveImageSrc(normalizedRel);
+            if (!resolved || !isSafeMarkdownImageSrc(resolved)) {
+              el.removeAttribute('src');
+            } else {
+              el.setAttribute('src', resolved);
+              if (/^https?:\/\//i.test(normalizeUrlForCheck(resolved))) {
+                el.setAttribute('referrerpolicy', 'no-referrer');
+              }
+            }
+          } else if (options?.forEditor) {
+            el.setAttribute('src', encodeMarkdownImagePath(normalizedRel));
+          }
+        } else if (/^https?:\/\//i.test(normalizeUrlForCheck(src))) {
+          el.setAttribute('referrerpolicy', 'no-referrer');
+        }
       }
     } else if (tag === 'input') {
       const type = (el.getAttribute('type') || '').toLowerCase();

@@ -182,6 +182,7 @@ describe('PhotosFeed', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.doUnmock('../../api/photos');
     vi.doUnmock('../../api/drive');
     document.body.innerHTML = '';
@@ -2100,58 +2101,68 @@ describe('PhotosFeed', () => {
   });
 
   it('B-055: fast scroll cancels off-screen active external previews immediately and debounces new starts by 80ms', async () => {
-    const Feed = await load();
-    const extItems = Array.from({ length: 300 }, (_, i) => ({
-      ...mkItem(i, {
-        fileId: `yd:/Fast/p${String(i).padStart(3, '0')}.jpg`,
-        hash: `fast-${i}`,
-        name: `p${String(i).padStart(3, '0')}.jpg`,
-        processed: false,
-        width: 1000,
-        height: 1000,
-        folderId: '/Fast',
-      }),
-      previewSrc: `/api/yandex-disk/preview?path=/Fast/p${String(i).padStart(3, '0')}.jpg&size=M`,
-      noReferrer: true,
-    }));
+    vi.useFakeTimers();
+    let w: Wrapper | null = null;
+    try {
+      const Feed = await load();
+      const extItems = Array.from({ length: 300 }, (_, i) => ({
+        ...mkItem(i, {
+          fileId: `yd:/Fast/p${String(i).padStart(3, '0')}.jpg`,
+          hash: `fast-${i}`,
+          name: `p${String(i).padStart(3, '0')}.jpg`,
+          processed: false,
+          width: 1000,
+          height: 1000,
+          folderId: '/Fast',
+        }),
+        previewSrc: `/api/yandex-disk/preview?path=/Fast/p${String(i).padStart(3, '0')}.jpg&size=M`,
+        noReferrer: true,
+      }));
 
-    const w = mountFeed(Feed, {
-      externalItems: extItems,
-      externalFeedKey: '/Fast',
-      tileHeight: 72,
-      params: params({ levels: ['date'], sort: [{ key: 'date', desc: true }] }),
-    });
-    await settle();
+      w = mountFeed(Feed, {
+        externalItems: extItems,
+        externalFeedKey: '/Fast',
+        tileHeight: 72,
+        params: params({ levels: ['date'], sort: [{ key: 'date', desc: true }] }),
+      });
+      await settle();
 
-    const activeImgs = () =>
-      w.findAll('img.pf-img:not(.is-loaded)').filter((img) => Boolean(img.attributes('src')));
+      const activeImgs = () =>
+        w!.findAll('img.pf-img:not(.is-loaded)').filter((img) => Boolean(img.attributes('src')));
 
-    const initialActive = activeImgs();
-    expect(initialActive).toHaveLength(6);
-    const initialEls = initialActive.map((img) => img.element as HTMLImageElement);
+      const initialActive = activeImgs();
+      expect(initialActive).toHaveLength(6);
+      const initialEls = initialActive.map((img) => img.element as HTMLImageElement);
 
-    // Fast scroll (fling > 2 px/ms) far down the wall
-    const sc = scroller(w);
-    sc.scrollTop = 2000;
-    sc.dispatchEvent(new Event('scroll'));
-    await nextTick();
+      // Fast scroll (fling > 2 px/ms) far down the wall
+      const sc = scroller(w);
+      sc.scrollTop = 2000;
+      sc.dispatchEvent(new Event('scroll'));
+      await nextTick();
 
-    // Immediately after fast scroll (before 100ms settle): off-screen active imgs have src cleared
-    for (const el of initialEls) {
-      expect(el.getAttribute('src')).toBeNull();
+      // Immediately after fast scroll (before 80ms/100ms settle): off-screen active imgs have src cleared
+      for (const el of initialEls) {
+        expect(el.getAttribute('src')).toBeNull();
+      }
+
+      // Flush rAF (~25ms < 80ms): new viewport rows mount, but NO new external previews start during fling
+      await vi.advanceTimersByTimeAsync(25);
+      await settle();
+      expect(activeImgs()).toHaveLength(0);
+
+      // Still debounced right before the 80ms idle threshold (79ms total)
+      await vi.advanceTimersByTimeAsync(54);
+      await settle();
+      expect(activeImgs()).toHaveLength(0);
+
+      // After 100ms settle (120ms total): new viewport external previews start up to 6 concurrent slots
+      await vi.advanceTimersByTimeAsync(41);
+      await settle();
+      expect(activeImgs()).toHaveLength(6);
+    } finally {
+      w?.unmount();
+      vi.useRealTimers();
     }
-
-    // Flush rAF (~25ms < 100ms): new viewport rows mount, but NO new external previews start during fling
-    await new Promise((r) => setTimeout(r, 25));
-    await settle();
-    expect(activeImgs()).toHaveLength(0);
-
-    // After 100ms settle: new viewport external previews start up to 6 concurrent slots
-    await new Promise((r) => setTimeout(r, 95));
-    await settle();
-    expect(activeImgs()).toHaveLength(6);
-
-    w.unmount();
   });
 
   it('B-055: cancelling and re-queuing the same external URL on params change keeps img src intact', async () => {

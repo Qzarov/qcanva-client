@@ -56,7 +56,13 @@
         :data-filter-chip-kind="chip.kind"
         :data-filter-chip-id="chip.id"
       >
-        <span class="afs-chip-icon" aria-hidden="true">
+        <img
+          v-if="chip.avatarUrl"
+          class="afs-chip-ava"
+          :src="chip.avatarUrl"
+          alt=""
+        />
+        <span v-else class="afs-chip-icon" aria-hidden="true">
           <Folder v-if="chip.icon === 'folder'" :size="15" />
           <ImageIcon v-else-if="chip.icon === 'photo' || chip.icon === 'media'" :size="15" />
           <Video v-else-if="chip.icon === 'video'" :size="15" />
@@ -99,7 +105,7 @@
 </template>
 
 <script lang="ts">
-export type ActiveFilterChipKind = 'scope' | 'type' | 'tag' | 'date' | 'favorites' | 'custom';
+export type ActiveFilterChipKind = 'scope' | 'type' | 'tag' | 'person' | 'date' | 'favorites' | 'custom';
 
 export interface ActiveFilterChip {
   id: string;
@@ -107,6 +113,7 @@ export interface ActiveFilterChip {
   label: string;
   removable?: boolean;
   icon?: string;
+  avatarUrl?: string | null;
 }
 
 export function stripTagHash(raw: string): string {
@@ -616,6 +623,16 @@ function onRemoveChip(chip: ActiveFilterChip) {
     border-radius: 999px;
     font-size: 15px;
   }
+}
+
+.afs-chip-ava {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  margin-left: -3px;
+  flex: none;
+  border: 1px solid var(--ui-glass-accent-border);
 }
 
 @media (prefers-reduced-motion: reduce) {

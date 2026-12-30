@@ -234,4 +234,26 @@ describe('useResourceImageTokens', () => {
     expect(canvasApi.refreshImageToken).toHaveBeenCalledWith('canvas-999');
     expect(tokens.imageToken.value).toBe('canvas-refreshed');
   });
+
+  it('refreshes text-document token once on relative attachment URL error and does not loop', async () => {
+    (textDocumentsApi.refreshImageToken as any).mockResolvedValue({
+      imageToken: 'att-refreshed',
+      imageTokenExpiresAt: new Date(Date.now() + 3600000).toISOString(),
+    });
+
+    const tokens = useResourceImageTokens({
+      getResourceId: () => 'doc-att-1',
+      resourceType: 'text-document',
+    });
+    tokens.setImageToken('att-old');
+
+    const attUrl = 'http://localhost:3001/api/text-documents/doc-att-1/attachment?path=attachments%2Fphoto.png&t=att-old';
+    expect(await tokens.handleImageError('attachments/photo.png', attUrl)).toBe(true);
+    expect(textDocumentsApi.refreshImageToken).toHaveBeenCalledTimes(1);
+    expect(tokens.imageToken.value).toBe('att-refreshed');
+
+    // Second error (e.g. 404 or 409 file_bytes_unavailable) must not loop
+    expect(await tokens.handleImageError('attachments/photo.png', attUrl)).toBe(false);
+    expect(textDocumentsApi.refreshImageToken).toHaveBeenCalledTimes(1);
+  });
 });
