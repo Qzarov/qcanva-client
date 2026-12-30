@@ -84,6 +84,13 @@ export function decode(bytes: Uint8Array): Doc {
   return doc;
 }
 
+/** Conversion exports only visible nodes and edges. Never expose private source values. */
+export function hasCanvasMetadata(doc: Doc): boolean {
+  const source = sources.get(doc);
+  check(source);
+  return Object.keys(source.canvas).some(k => !['format', 'nodes', 'edges', 'drawings'].includes(k));
+}
+
 function serialize(root: Fields): string {
   check(root.format === format && !Object.hasOwn(root, 'qspace_id') && inspect(root).supported);
   const text = JSON.stringify(root, (_, value) => {
