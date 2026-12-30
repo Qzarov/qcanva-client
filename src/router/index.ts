@@ -162,6 +162,18 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/media/people',
+      name: 'media-people',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/media/people/:personId',
+      name: 'media-person',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/trash',
       name: 'trash',
       component: dashboardView,
