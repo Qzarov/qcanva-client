@@ -2,7 +2,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { textDocuments } from '../api/client';
+import { request, textDocuments } from '../api/client';
 import { driveApi } from '../api/drive';
 import { spacesApi } from '../api/spaces';
 import { confirmDialog, promptDialog } from '../composables/appDialog';
@@ -55,6 +55,7 @@ vi.mock('../composables/appDialog', async () => {
 
 vi.mock('../api/client', () => ({
   API_BASE: '',
+  request: vi.fn(),
   onAuthCleared: vi.fn(),
   accessRequests: { incoming: vi.fn().mockResolvedValue([]) },
   canvas: {
@@ -327,6 +328,7 @@ function mountDashboard() {
 describe('B-023: Album header members pill, Album ПКМ menu, and Editor return origin', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(request).mockReset();
     routeLeaveGuards.length = 0;
     dashboardRoute.query = {};
     localStorage.clear();
@@ -429,6 +431,32 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(document.querySelector('[data-space-person-menu]')).toBeTruthy();
   });
 
+  it.each(['alb-own', 'alb-shared'])('opens %s properties with the correct Space access view', async (id) => {
+    const own = id === 'alb-own';
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const url = '/shares/context?targetType=space&targetId=' + id;
+    vi.mocked(request).mockImplementation(async path => path !== url ? undefined : own
+      ? { audience: 'owner', owner: { id: 'user-1', name: 'Vlad' }, sources: [], people: [], pending: [], links: [] }
+      : { audience: 'recipient', owner: { id: 'user-9', name: 'Ольга' },
+        self: { maxEffectiveRole: 'contributor', paths: [{ sourceId: 'd', role: 'contributor', applies: true }] },
+        sources: [{ id: 'd', kind: 'direct', title: 'Space', canManage: false }], sharedSpaces: [] });
+    await wrapper.get(`[data-album-id="${id}"]`).trigger('contextmenu', { clientX: 80, clientY: 120 });
+    await nextTick();
+    await wrapper.get('[data-explorer-context-menu] [data-ctx-action="properties"]').trigger('click');
+    await flushPromises();
+    expect((wrapper.vm as any).propertiesFile).toMatchObject({ id, objectKind: 'space' });
+    expect(request).toHaveBeenCalledWith(url, expect.objectContaining({ cache: 'no-store' }));
+    const access = document.querySelector<HTMLButtonElement>('.drive-properties-content [data-access-entry]');
+    expect(access?.textContent).toContain(own ? 'Только вы' : 'Ваш доступ');
+    access!.click();
+    await flushPromises();
+    const panel = document.querySelector('[data-testid="access-overview"]');
+    expect(panel).toBeTruthy();
+    expect(Boolean(panel?.querySelector('[data-info-share]'))).toBe(own);
+    expect(vi.mocked(request).mock.calls.some(([path]) => path.startsWith('/shares/state'))).toBe(false);
+  });
+
   it('shows owner vs member actions in Album ПКМ context menu (no Download/Move/AddToAlbum)', async () => {
     vi.mocked(promptDialog).mockResolvedValue('Семья 2026');
     vi.mocked(confirmDialog).mockResolvedValue(true);
@@ -447,7 +475,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(ownerMenu.find('[data-ctx-action="download"]').exists()).toBe(false);
     expect(ownerMenu.find('[data-ctx-action="move"]').exists()).toBe(false);
     expect(ownerMenu.find('[data-ctx-action="add-to-album"]').exists()).toBe(false);
-    expect(ownerMenu.find('[data-ctx-action="properties"]').exists()).toBe(false);
+    expect(ownerMenu.find('[data-ctx-action="properties"]').exists()).toBe(true);
     expect(ownerMenu.get('[data-ctx-action="delete"]').text().trim()).toBe('Удалить');
 
     await ownerMenu.get('[data-ctx-action="rename"]').trigger('click');
@@ -470,6 +498,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     const feedMemberMenu = wrapper.get('[data-explorer-context-menu]');
     expect(feedMemberMenu.find('[data-ctx-action="open"]').exists()).toBe(true);
     expect(feedMemberMenu.find('[data-ctx-action="share"]').exists()).toBe(true);
+    expect(feedMemberMenu.find('[data-ctx-action="properties"]').exists()).toBe(true);
     expect(feedMemberMenu.find('[data-ctx-action="rename"]').exists()).toBe(false);
     expect(feedMemberMenu.find('[data-ctx-action="download"]').exists()).toBe(false);
     expect(feedMemberMenu.get('[data-ctx-action="delete"]').text().trim()).toBe('Покинуть Space');
@@ -483,6 +512,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     const memberMenu = wrapper.get('[data-explorer-context-menu]');
     expect(memberMenu.find('[data-ctx-action="open"]').exists()).toBe(true);
     expect(memberMenu.find('[data-ctx-action="share"]').exists()).toBe(true);
+    expect(memberMenu.find('[data-ctx-action="properties"]').exists()).toBe(true);
     expect(memberMenu.find('[data-ctx-action="rename"]').exists()).toBe(false);
     expect(memberMenu.find('[data-ctx-action="download"]').exists()).toBe(false);
     expect(memberMenu.get('[data-ctx-action="delete"]').text().trim()).toBe('Покинуть Space');

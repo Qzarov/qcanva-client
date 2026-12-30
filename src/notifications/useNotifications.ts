@@ -205,9 +205,11 @@ function openStream(token: string): void {
     }
   });
 
-  es.addEventListener('access.changed', () => {
+  es.addEventListener('access.changed', (event) => {
     if (eventSource !== es) return;
-    callAll(accessListeners);
+    const data = parseEventData<{ refreshOnly?: boolean }>(event);
+    // An owner needs updated lists, but has not lost the page they are editing.
+    if (data?.refreshOnly !== true) callAll(accessListeners);
     notifyIncomingMutated();
   });
 

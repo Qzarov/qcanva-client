@@ -607,6 +607,7 @@ import {
 } from '../navigation/resourceUrls';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import SaveSharedControl from '../components/sharing/SaveSharedControl.vue';
+import { onAccessChanged } from '../notifications/useNotifications';
 import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
 import type { SaveSharedTarget } from '../sharing/useSaveShared';
 import { slugFormatIsValid } from '../sharing/slug';
@@ -1549,12 +1550,21 @@ export default defineComponent({
      * ...", carrying the typed text.
      */
     /** Powers the picker's search. Server-side filtered to what this user can read (R2) - no client-side widening. */
+    let mentionAccessRevision = 0;
+    onBeforeUnmount(onAccessChanged(() => {
+      mentionAccessRevision++;
+      cancelMentionMenu();
+      mentionResolutions.clear();
+      if (resolvedId.value) void loadMentionResolutions();
+    }));
     const searchMentionCandidates = async (query: string) => {
+      const revision = mentionAccessRevision;
       if (!canEditContent.value) return [];
       const [docsRes, driveRes] = await Promise.allSettled([
         textDocuments.search(query, 20, { titleOnly: true }),
         driveApi.search({ q: query, slice: 'files', limit: 20 }),
       ]);
+      if (revision !== mentionAccessRevision) return [];
       const docItems = docsRes.status === 'fulfilled'
         ? (docsRes.value?.items ?? []).map((item: any) => ({ id: item.id, title: item.title }))
         : [];
@@ -1699,7 +1709,9 @@ export default defineComponent({
 
     async function loadMentionResolutions() {
       try {
+        const revision = mentionAccessRevision;
         const result = await textDocuments.mentions(resolvedId.value);
+        if (revision !== mentionAccessRevision) return;
         mentionResolutions.clear();
         for (const item of (result?.items || [])) mentionResolutions.set(item.id, item);
       } catch {

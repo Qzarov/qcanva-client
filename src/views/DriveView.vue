@@ -139,7 +139,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
+import { onAccessChanged, onIncomingMutated } from '../notifications/useNotifications';
 import { useRouter } from 'vue-router';
 import { isAuthenticated, textDocuments } from '../api/client';
 import { downloadDriveFile, driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
@@ -194,7 +195,7 @@ const { searchQuery, debouncedQuery, searchAllDrive, searchResults, searchNextCu
   error,
 });
 
-const { folderInfo, items, activeNextCursor, loadCurrentFolder, setSlice, setSort, toggleOrder, onLoadMore } = useDriveFolderData({
+const { invalidateAccess, folderInfo, items, activeNextCursor, loadCurrentFolder, setSlice, setSort, toggleOrder, onLoadMore } = useDriveFolderData({
   folderId: currentFolderId,
   slice: activeSlice,
   sort: activeSort,
@@ -367,6 +368,17 @@ function onShareCurrentFolder() {
     title: folderTitle.value,
   };
 }
+
+onBeforeUnmount(onAccessChanged(() => {
+  propertiesItem.value = null;
+  driveShareTarget.value = null;
+  activeFileMenuId.value = null;
+}));
+onBeforeUnmount(onIncomingMutated(() => {
+  treeFolders.value = [];
+  invalidateAccess();
+  void initSidebarTree();
+}));
 
 useDriveLifecycle({
   folderId: currentFolderId,

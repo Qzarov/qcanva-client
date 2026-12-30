@@ -342,4 +342,27 @@ describe('useExplorerFacetSearch', () => {
     selectedTypes.value = [];
     expect(engine.matchesActiveTypes({ kind: 'file', name: 'clip.mp4', mime: 'video/mp4' })).toBe(true);
   });
+
+  it('drops pre-revocation search and subtree responses, then rechecks the same query', async () => {
+    const old = makeDriveItem({ id: 'old', name: 'Photo', kind: 'file', folderId: 'trips-docs' });
+    const remaining = makeDriveItem({ id: 'other-path', name: 'Photo.jpg', kind: 'file', folderId: 'trips' });
+    let finish!: (value: unknown) => void;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const searchDrive = vi.fn().mockReturnValueOnce(pending).mockResolvedValue({ items: [remaining], nextCursor: null });
+    const engine = useExplorerFacetSearch({
+      searchQuery: ref('Photo'), scopeMode: ref('current'), activeFolderId: ref('trips'),
+      selectedTypes: ref([]), selectedTags: ref([]), folders: ref(folders), resources: ref([]),
+      driveFilesByFolder: ref({}), searchDrive, loadFolderItems: vi.fn().mockReturnValue(pending),
+    });
+    const cached = engine.prefetchSubtreeFiles();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(searchDrive).toHaveBeenCalledOnce();
+    engine.invalidateAccess();
+    finish({ items: [old], nextCursor: null });
+    expect(await cached).toEqual([]);
+    expect(engine.remoteDriveItems.value).toEqual([]);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(searchDrive).toHaveBeenCalledTimes(2);
+    expect(engine.remoteDriveItems.value.map(item => item.id)).toEqual(['other-path']);
+  });
 });

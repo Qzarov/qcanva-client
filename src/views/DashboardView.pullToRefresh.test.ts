@@ -16,7 +16,8 @@ import DashboardView from './DashboardView.vue';
 import { recentResources } from '../api/client';
 
 vi.mock('@capacitor/core', () => ({
-  Capacitor: { isNativePlatform: () => true },
+  Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => false },
+  registerPlugin: vi.fn(() => ({})),
 }));
 
 const appListeners: Record<string, (state: { isActive: boolean }) => void> = {};

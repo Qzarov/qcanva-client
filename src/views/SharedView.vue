@@ -26,6 +26,7 @@
         <SaveSharedControl
           v-if="showSave"
           :target="saveTarget"
+          :copy-item="unlocked ? { name: unlocked.file?.name || unlocked.title } : undefined"
           :viewer-state="unlocked?.viewerState ?? null"
           variant="share"
         />
@@ -361,6 +362,7 @@ import { useI18n } from '../composables/useI18n';
 import { buildResourceRoute as buildCanonicalResourceRoute } from '../navigation/resourceUrls';
 import SaveSharedControl from '../components/sharing/SaveSharedControl.vue';
 import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
+import { onAccessChanged } from '../notifications/useNotifications';
 import type { SaveSharedTarget } from '../sharing/useSaveShared';
 
 const route = useRoute();
@@ -519,7 +521,9 @@ function formatSize(bytes: number): string {
   return formatFileSize(bytes);
 }
 
+let loadRevision = 0;
 async function loadShare() {
+  const revision = ++loadRevision;
   if (!token.value) return;
   loading.value = true;
   errorKind.value = 'none';
@@ -527,6 +531,7 @@ async function loadShare() {
   lockedKind.value = null;
   try {
     const res = await sharesApi.getPublic(token.value);
+    if (revision !== loadRevision) return;
     if (res.locked === 'auth' || res.locked === 'password') {
       lockedKind.value = res.locked;
       unlocked.value = null;
@@ -535,6 +540,7 @@ async function loadShare() {
       lockedKind.value = null;
     }
   } catch (err) {
+    if (revision !== loadRevision) return;
     unlocked.value = null;
     lockedKind.value = null;
     if (err instanceof ApiError) {
@@ -554,7 +560,7 @@ async function loadShare() {
       errorMessage.value = err instanceof Error ? err.message : t('sharedPageErrorTitle');
     }
   } finally {
-    loading.value = false;
+    if (revision === loadRevision) loading.value = false;
   }
 }
 
@@ -754,18 +760,24 @@ watch(singleFileItem, (item) => {
   void loadSingleMarkdownPreview(item);
 }, { immediate: true });
 
-watch(token, () => {
+function recheckShare() {
   unlocked.value = null;
   closePreview();
+  previewList.value = [];
   resetSingleMarkdownPreview();
   void loadShare();
-}, { immediate: true });
+}
+watch(token, recheckShare, { immediate: true });
+onBeforeUnmount(onAccessChanged(() => {
+  if (signedIn && unlocked.value) recheckShare();
+}));
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown);
 });
 
 onBeforeUnmount(() => {
+  loadRevision++;
   resetMarkdownPreview();
   resetSingleMarkdownPreview();
   window.removeEventListener('keydown', onKeydown);

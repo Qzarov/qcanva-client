@@ -140,4 +140,33 @@ describe('useDriveFolderData race guards', () => {
     expect(composable.items.value.map((i) => i.id)).toEqual(['b-1']);
     expect(composable.nextCursor.value).toBeNull();
   });
+
+  it('clears cached folder and search cursors immediately and rejects late pages after access changed', async () => {
+    const oldPage = deferred<any>();
+    const current = deferred<any>();
+    vi.mocked(driveApi.getFolder).mockResolvedValue({ folder: { id: 'a', name: 'A' }, path: [] } as any);
+    vi.mocked(driveApi.getFolderItems).mockResolvedValueOnce({ items: [{ id: 'old' }], nextCursor: 'old' } as any)
+      .mockReturnValueOnce(oldPage.promise).mockReturnValueOnce(current.promise);
+    const searchNextCursor = ref<string | null>('old-search');
+    const data = useDriveFolderData({
+      folderId: computed(() => 'a'), slice: ref('all'), sort: ref('date'), order: ref('desc'),
+      isSearching: computed(() => false), debouncedQuery: ref(''), searchAllDrive: ref(false),
+      searchResults: ref([]), searchNextCursor, performSearch: vi.fn(), loading: ref(false),
+      loadingMore: ref(false), error: ref(null),
+    });
+    await data.loadCurrentFolder();
+    const old = data.onLoadMore();
+    data.invalidateAccess();
+    expect(data.folderInfo.value).toBeNull();
+    expect(data.items.value).toEqual([]);
+    expect(data.nextCursor.value).toBeNull();
+    expect(searchNextCursor.value).toBeNull();
+    oldPage.resolve({ items: [{ id: 'revoked' }], nextCursor: 'extra' });
+    await old;
+    expect(data.items.value).toEqual([]);
+    current.resolve({ items: [{ id: 'ok' }], nextCursor: null });
+    await current.promise;
+    await Promise.resolve();
+    expect(data.items.value.map(item => item.id)).toEqual(['ok']);
+  });
 });

@@ -1,4 +1,6 @@
 <template>
+  <AccessEntry v-if="compactAttr && (accessItem || compactAttr === 'gallery')" :item="accessItem"
+    :gallery="compactAttr === 'gallery'" :count="count" />
   <Teleport to="body" :disabled="teleportDisabled || contained">
     <!-- Hidden SVG metaball goo filter for liquid enter/exit morph (per-instance unique id) -->
     <svg class="fmb-goo-svg" aria-hidden="true" focusable="false">
@@ -369,6 +371,8 @@ let nextGooFilterSeq = 0;
 </script>
 
 <script setup lang="ts">
+import AccessEntry from '../AccessEntry.vue';
+import type { AccessItem } from '../../sharing/accessContext';
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import {
   Check,
@@ -390,6 +394,7 @@ import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';
 import { vHint } from '../../directives/hint';
 
 const props = withDefaults(defineProps<{
+  accessItem?: AccessItem;
   open?: boolean;
   count: number;
   /** A short fact beside the count (the ticked files' total size); left out of the compact bar. */

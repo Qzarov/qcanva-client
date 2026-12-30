@@ -43,6 +43,8 @@ export type ShareGrantItemDto = {
   handle?: string | null;
   telegramUsername?: string | null;
   role: ShareGrantRole;
+  pending?: boolean;
+  invitationId?: string;
   createdAt?: string;
 };
 
@@ -72,6 +74,7 @@ export type ShareStateDto = {
 };
 
 export type UpsertShareLinkBody = {
+  expectedLinkId?: string;
   targetType: ShareTargetType;
   targetId?: string;
   path?: string;
@@ -102,6 +105,8 @@ export type UpdateShareGrantBody = {
 };
 
 export type RemoveShareGrantBody = {
+  pendingOnly?: boolean;
+  expectedInvitationId?: string;
   targetType: ShareTargetType;
   targetId: string;
   userId: string;
@@ -151,6 +156,7 @@ export type OutgoingShareItemsResponseDto = {
 
 export type PublicShareItemDto = {
   id?: string | null;
+  mountId?: string | null;
   key?: string;
   kind?: string;
   origin?: 'qspace' | 'yandex';
