@@ -14,7 +14,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 
 <template>
   <div role="status">
-    <PlanetMotion v-if="showPlanet" class="section-loading-planet" />
+    <PlanetMotion v-if="showPlanet" variant="photon" class="section-loading-planet" />
     <slot />
   </div>
 </template>

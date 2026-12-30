@@ -22,13 +22,13 @@ const screen = ref<HTMLElement | null>(null)
 const continued = ref(Boolean(document.getElementById('q-startup')) || handoffTime !== undefined || leaving !== null)
 
 onMounted(() => {
-  // On a direct link, continue the frame painted before Vue started.
+  // On direct links, keep the legacy triangle in phase with the startup screen.
   const startup = document.getElementById('q-startup')
   const time = elapsed(startup) ?? handoffTime
   if (time !== undefined && screen.value) {
     for (const animation of screen.value.getAnimations({ subtree: true })) animation.currentTime = time
   }
-  // Its logo dissolves over this mark, which turns in step with it.
+  // Let the startup screen fade out over the resource loader.
   startup?.classList.add('is-ready')
   if (startup) window.setTimeout(() => startup.remove(), 420)
   leaving?.remove()
@@ -49,7 +49,7 @@ function onLeft(el: Element) {
 <template>
   <Transition name="q-loading" :appear="!continued" @after-leave="onLeft">
   <div ref="screen" class="q-loading-screen resource-loader" role="status" :aria-label="t('loadingDots')">
-    <PlanetMotion v-if="planetEnabled()" />
+    <PlanetMotion v-if="planetEnabled()" variant="photon" />
     <div v-else class="startup-mark" aria-hidden="true">
       <img class="startup-left" src="/qcanva-logo.png" alt="" />
       <img class="startup-right" src="/qcanva-logo.png" alt="" />

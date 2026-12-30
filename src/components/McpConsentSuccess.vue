@@ -7,7 +7,7 @@ defineProps<{ title: string; subtitle: string }>()
 <template>
   <main class="success" role="status">
     <div class="message">
-      <PlanetMotion v-if="planetEnabled()" class="success-planet" />
+      <PlanetMotion v-if="planetEnabled()" variant="synthesis" class="success-planet" />
       <div v-else class="mark" aria-hidden="true">
         <span class="wave"></span>
         <span class="wave echo"></span>

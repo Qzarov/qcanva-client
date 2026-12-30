@@ -53,7 +53,7 @@ if (startup) {
   })
   void router.isReady().then(async () => {
     await nextTick()
-    if (!startup.isConnected) return // ResourceLoader took over the same animation.
+    if (!startup.isConnected) return // ResourceLoader took over the screen.
     const entrance = startup.querySelector('.startup-word')?.getAnimations?.()[0]
     await entrance?.finished?.catch(() => {}) // Motion preference changed mid-animation.
     startup.classList.add('is-ready')
