@@ -37,9 +37,9 @@
       <template #page>
         <!-- A document's own picture (PDF, EPUB, text) stays a page, not a photo. -->
         <span v-if="previews[file.id]" class="resource-thumb resource-thumb-loaded">
-          <img :src="previews[file.id]" alt="" draggable="false" decoding="async" data-tile-preview data-folder-file-preview @error="dropPreview(file)" />
+          <TilePicture :key="previews[file.id]" :src="previews[file.id]!" data-tile-preview data-folder-file-preview @error="dropPreview(file)" />
         </span>
-        <FormatPreview v-else :name="file.name" />
+        <FormatPreview v-else :name="file.name" :kind="isMarkdown(file) ? 'text-document' : 'file'" :mime="file.mime" />
       </template>
       <template #glyph>
         <FileTypeIcon :name="file.name" :size="26" />
@@ -115,6 +115,7 @@ import { vFileInfo } from '../../directives/fileInfo';
 import FileTypeIcon from './FileTypeIcon.vue';
 import FormatPreview from './FormatPreview.vue';
 import TileBody from './TileBody.vue';
+import TilePicture from './TilePicture.vue';
 import { fileInfo } from '../../dashboard/file-info';
 import { shortDate } from '../../dashboard/tile-meta';
 import { useActivityJournal } from '../../composables/useActivityJournal';

@@ -34,12 +34,12 @@
         <ResourceIcon v-else :kind="kind" :template-type="templateType" :size="15" />
       </template>
       <template #page>
-        <ResourceThumb v-if="variant === 'document'" :kind="thumbKind" :id="thumbId!" :version="version" />
-        <!-- A file's own page (a PDF, a book): cropped from its top like a document's. -->
+        <ResourceThumb v-if="variant === 'document'" :kind="thumbKind" :id="thumbId!" :version="version" :title="title" :template-type="templateType" />
+        <!-- A file's own page (a PDF, a book): shown whole. -->
         <span v-else-if="preview" class="resource-thumb resource-thumb-loaded" aria-hidden="true">
-          <img :key="preview" :src="preview" alt="" draggable="false" loading="lazy" decoding="async" data-feed-preview @error="emit('preview-error')" />
+          <TilePicture :key="preview" :src="preview" data-feed-preview @error="emit('preview-error')" />
         </span>
-        <FormatPreview v-else-if="kind === 'file'" :name="title" />
+        <FormatPreview v-else-if="kind === 'file'" :name="title" :mime="mime" />
       </template>
       <template #name>
         <span class="q-tile-text card-title-text" :class="{ 'folder-file-name': variant !== 'document' }" :title="title">{{ shownTitle }}</span>
@@ -103,6 +103,7 @@ import FileTypeIcon from './FileTypeIcon.vue';
 import FormatPreview from './FormatPreview.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import TileBody from './TileBody.vue';
+import TilePicture from './TilePicture.vue';
 
 const props = withDefaults(defineProps<{
   selectKey?: string;

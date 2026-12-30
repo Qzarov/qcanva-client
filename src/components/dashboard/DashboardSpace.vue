@@ -305,7 +305,7 @@
               @dragend="onFeedDragEnd"
             >
               <TileBody :kind="item.kind" :name="item.name || t('untitled')" :template-type="templateType(item)" :lazy="longWall">
-                <template #page><ResourceThumb :kind="thumbKind(item)" :id="item.id!" :version="item.updatedAt" /></template>
+                <template #page><ResourceThumb :kind="thumbKind(item)" :id="item.id!" :version="item.updatedAt" :title="item.name" :template-type="templateType(item)" /></template>
                 <template #name><span class="q-tile-text card-title-text" :title="item.name">{{ item.name || t('untitled') }}</span></template>
                 <template #meta><span class="space-tile-meta">{{ objectMeta(item) }}</span></template>
               </TileBody>
@@ -363,9 +363,9 @@
                 </template>
                 <template #page>
                   <span v-if="previewOf(item)" class="resource-thumb resource-thumb-loaded" aria-hidden="true">
-                    <img :src="previewOf(item)!" alt="" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-space-preview @error="onPreviewError(item)" />
+                    <TilePicture :key="previewOf(item)!" :src="previewOf(item)!" data-space-preview @error="onPreviewError(item)" />
                   </span>
-                  <FormatPreview v-else :name="item.name" />
+                  <FormatPreview v-else :name="item.name" :kind="isMarkdown(item) ? 'text-document' : 'file'" :mime="item.mime" />
                 </template>
                 <template #name><span class="q-tile-text card-title-text folder-file-name" :title="item.name">{{ displayFileName(item.name) }}</span></template>
                 <template #meta><span class="space-tile-meta">{{ objectMeta(item) }}</span></template>
@@ -558,6 +558,7 @@ import FileTypeIcon from './FileTypeIcon.vue';
 import FormatPreview from './FormatPreview.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import TileBody from './TileBody.vue';
+import TilePicture from './TilePicture.vue';
 import SpaceFolderDialog from './SpaceFolderDialog.vue';
 import YandexFolderPicker from './YandexFolderPicker.vue';
 import type { MediaViewerItem } from './DashboardMediaViewer.vue';

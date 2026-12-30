@@ -23,10 +23,10 @@
         @error="onThumbError"
       />
       <div v-else-if="item.kind === 'canvas'" class="drive-card-canvas-mock" aria-hidden="true"><div class="canvas-node n1"></div><div class="canvas-node n2"></div><div class="canvas-line"></div></div>
-      <div v-else-if="item.kind === 'text-document' || isMarkdownItem(item)" class="drive-card-doc-mock" aria-hidden="true"><div class="doc-line l-head"></div><div class="doc-line l1"></div><div class="doc-line l2"></div><div class="doc-line l3"></div><span class="drive-ext-badge drive-ext-badge-doc">{{ item.kind === 'text-document' ? 'MD' : (getFileExtension(item.name) === 'FILE' ? 'MD' : getFileExtension(item.name)) }}</span></div>
+      <FormatPreview v-else-if="item.kind === 'text-document' || isMarkdownItem(item)" :name="item.name" kind="text-document" :mime="item.mime" />
       <div v-else-if="item.kind === 'html-document'" class="drive-card-html-mock" aria-hidden="true"><Code :size="32" aria-hidden="true" /></div>
       <div v-else-if="item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist'" class="drive-card-board-mock" aria-hidden="true"><div class="board-col"><div class="board-card"></div></div><div class="board-col"><div class="board-card"></div><div class="board-card"></div></div></div>
-      <FormatPreview v-else-if="item.kind === 'file'" :name="item.name" />
+      <FormatPreview v-else-if="item.kind === 'file'" :name="item.name" :mime="item.mime" />
       <div v-else-if="isMediaItem(item)" class="drive-card-file-mock" aria-hidden="true"><Video v-if="isVideoItem(item)" :size="38" class="drive-media-icon" /><Image v-else :size="38" class="drive-media-icon" /></div>
       <div v-else class="drive-card-file-mock" aria-hidden="true"><File :size="36" aria-hidden="true" /><span class="drive-ext-badge drive-ext-badge-preview">{{ getFileExtension(item.name) }}</span></div>
       <span v-if="activeThumbUrl && isVideoItem(item)" class="drive-thumb-play" aria-hidden="true"><Play :size="14" /></span>
@@ -38,7 +38,7 @@
         <Video v-else-if="isVideoItem(item)" :size="16" class="drive-file-inline-icon" aria-hidden="true" />
         <Image v-else-if="isImageItem(item)" :size="16" class="drive-file-inline-icon" aria-hidden="true" />
         <ResourceIcon v-else-if="item.kind !== 'file' || isMarkdownItem(item)" :kind="isMarkdownItem(item) ? 'text-document' : item.kind" :size="16" aria-hidden="true" />
-        <span v-else class="drive-ext-badge drive-ext-badge-sm">{{ getFileExtension(item.name) }}</span>
+        <FileTypeIcon v-else :name="item.name" :size="16" />
         <span class="drive-card-name" :title="item.name">{{ isMarkdownItem(item) ? displayFileName(item.name) : item.name }}</span>
         <DriveItemActionsMenu
           :item="item"
@@ -70,6 +70,7 @@ import { Code, File, Folder, Image, Play, Video } from '@lucide/vue';
 import ResourceIcon from './ResourceIcon.vue';
 import DriveItemActionsMenu from './DriveItemActionsMenu.vue';
 import { formatFileSize, getFileExtension, type DriveItem } from '../api/drive';
+import FileTypeIcon from './dashboard/FileTypeIcon.vue';
 import FormatPreview from './dashboard/FormatPreview.vue';
 import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
 import { useI18n } from '../composables/useI18n';
@@ -137,9 +138,7 @@ const formatDate = (iso?: string | null) => {
   letter-spacing: 0.5px;
 }
 
-.drive-ext-badge-sm { font-size: 10px; padding: 1px 4px; }
 .drive-ext-badge-preview { margin-top: 6px; font-size: 12px; padding: 2px 8px; }
-.drive-ext-badge-doc { position: absolute; right: 12px; bottom: 10px; font-size: 10px; padding: 1px 5px; }
 .drive-file-inline-icon { color: var(--ui-accent-strong, #8cff8c); flex-shrink: 0; }
 .drive-media-icon { color: var(--ui-accent-strong, #8cff8c); opacity: 0.85; }
 
@@ -199,20 +198,6 @@ const formatDate = (iso?: string | null) => {
 .drive-card-canvas-mock .n2 { right: 24px; bottom: 24px; width: 54px; height: 32px; border: 1.5px solid #e0de71; }
 .drive-card-canvas-mock .canvas-line { position: absolute; left: 68px; top: 40px; width: 35px; height: 1.5px; background: var(--ui-text-muted); transform: rotate(25deg); }
 
-.drive-card-doc-mock {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 16px 20px;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.drive-card-doc-mock .doc-line { border-radius: 3px; height: 5px; background: rgba(255, 255, 255, 0.12); }
-.drive-card-doc-mock .l-head { width: 55%; height: 8px; background: rgba(176, 196, 255, 0.6); }
-.drive-card-doc-mock .l1 { width: 85%; }
-.drive-card-doc-mock .l2 { width: 75%; }
-.drive-card-doc-mock .l3 { width: 65%; }
 .drive-card-html-mock { color: #ffa760; opacity: 0.8; }
 
 .drive-card-board-mock { display: flex; gap: 6px; width: 80%; height: 60%; }

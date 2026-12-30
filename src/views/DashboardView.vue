@@ -363,8 +363,8 @@
               @preview-error="homePreviews.onError({ key: fav.key, fileId: fav.id })"
             >
               <template v-if="fav.kind === 'drive-file' || fav.kind === 'file'" #icon><FileTypeIcon :name="fav.name" /></template>
-              <template v-if="fav.kind === 'drive-file' || fav.kind === 'file'" #page><FormatPreview :name="fav.name" /></template>
-              <template v-else-if="fav.kind !== 'folder' && fav.kind !== 'space'" #page><ResourceThumb :kind="fav.kind" :id="fav.id" /></template>
+              <template v-if="fav.kind === 'drive-file' || fav.kind === 'file'" #page><FormatPreview :name="fav.name" :kind="isMarkdownFavorite(fav) ? 'text-document' : 'file'" /></template>
+              <template v-else-if="fav.kind !== 'folder' && fav.kind !== 'space'" #page><ResourceThumb :kind="fav.kind" :id="fav.id" :title="favoriteDisplayName(fav)" /></template>
             </TileBody>
             <button
               type="button"

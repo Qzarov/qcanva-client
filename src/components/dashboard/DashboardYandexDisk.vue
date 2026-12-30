@@ -205,9 +205,9 @@
               >
                 <template #page>
                   <span v-if="previewOf(file)" class="resource-thumb resource-thumb-loaded">
-                    <img :src="previewOf(file)!" alt="" draggable="false" loading="lazy" decoding="async" data-tile-preview data-yandex-preview @error="brokenPreviews.add(file.path)" />
+                    <TilePicture :key="previewOf(file)!" :src="previewOf(file)!" data-tile-preview data-yandex-preview @error="brokenPreviews.add(file.path)" />
                   </span>
-                  <FormatPreview v-else :name="file.name" />
+                  <FormatPreview v-else :name="file.name" :kind="isMarkdown(file) ? 'text-document' : 'file'" :mime="file.mime" />
                 </template>
                 <template #glyph>
                   <FileTypeIcon :name="file.name" :size="26" />
@@ -331,6 +331,7 @@ import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
 import FileTypeIcon from './FileTypeIcon.vue';
 import FormatPreview from './FormatPreview.vue';
 import TileBody from './TileBody.vue';
+import TilePicture from './TilePicture.vue';
 import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { joinFacts, shortDate, objectsCount } from '../../dashboard/tile-meta';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
