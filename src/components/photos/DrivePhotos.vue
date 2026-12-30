@@ -22,7 +22,7 @@
     >
       <div class="dp-top-left m-capsule">
         <button
-          v-if="showSidebarExpand && !(isMobileTopbar && effectiveAlbumId)"
+          v-if="showSidebarExpand"
           type="button"
           class="dp-icon-btn sb-expand-btn"
           data-sidebar-expand-btn
