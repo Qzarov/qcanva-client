@@ -231,6 +231,12 @@ const router = createRouter({
     // notice link to /mcp.
     { path: '/html-settings', redirect: { name: 'settings', query: { section: 'html' } } },
     {
+      path: '/preview/canvas/:id',
+      name: 'canvas-file',
+      component: () => import('../views/DriveCanvasFileView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/docs/file/:key',
       name: 'markdown-file',
       component: textDocumentView,

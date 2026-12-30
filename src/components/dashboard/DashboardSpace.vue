@@ -539,7 +539,7 @@ import { matchesSelectedTags } from '../../dashboard/resource-filters';
 import { normalizeTagKey } from '../../dashboard/search-facets';
 import { canTakeOutOfSpace, partitionDeletableSpaceItems, partitionMovableSpaceItems, removableSpaceItems } from '../../dashboard/space-selection';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
-import { displayFileName, hasCardPicture, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
+import { displayFileName, hasCardPicture, isJsonCanvasFile, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import { downloadMarkdownBlob, fetchMarkdownTextFromUrl } from '../../documents/markdown-viewer';
 import type { MarkdownViewerItem } from '../../composables/useMarkdownFileSource';
 import PrioritySortBar from '../explorer/PrioritySortBar.vue';
@@ -667,6 +667,7 @@ const emit = defineEmits<{
   'open-media': [items: SpaceMediaViewerItem[], start: number];
   /** A Markdown file of the space: opened as a document in the viewer. */
   'open-markdown': [item: MarkdownViewerItem];
+  'open-canvas-file': [file: { id: string; name: string }];
   /** An owned Q Space drive Markdown file: routed through DashboardView.openDriveMarkdown. */
   'open-drive-markdown': [file: { id: string; name: string; updatedAt?: string | null; folderId?: string | null; ownerId?: string | null; hash?: string | null }];
   'toggle-select': [key: string];
@@ -2839,6 +2840,10 @@ async function open(item: SpaceFeedItem) {
   if (saved === null) return emit('feedback', 'error', t('savedItemClosed'));
   if (isDocument(item) && item.id) {
     emit('open', item.kind, item.id);
+    return;
+  }
+  if (item.origin === 'qspace' && item.id && isJsonCanvasFile(item)) {
+    emit('open-canvas-file', { id: item.id, name: item.name });
     return;
   }
   if (isPicture(item) || isVideo(item)) {

@@ -11,6 +11,7 @@ export type ResourceUrlKind =
   | 'board'
   | 'sheet'
   | 'wishlist'
+  | 'canvas-file'
   | 'markdown-file';
 
 export type ExplorerNamespace =
@@ -117,6 +118,8 @@ export function buildResourcePath(kind: ResourceUrlKind | string, idOrSlug: stri
     case 'sheet':
     case 'wishlist':
       return `/templates/${encoded}`;
+    case 'canvas-file':
+      return `/preview/canvas/${encoded}`;
     case 'markdown-file':
       return `/docs/file/${encoded}`;
     default:

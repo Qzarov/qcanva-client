@@ -44,8 +44,12 @@ export function isPictureFile(file: FileLike): boolean {
 const DOC_PICTURE_EXT = new Set(['pdf', 'epub', 'txt', 'md', 'markdown', 'log']);
 const MARKDOWN_EXT = new Set(['md', 'markdown']);
 
+export function isJsonCanvasFile(file: FileLike): boolean {
+  return (!file.kind || file.kind === 'file') && extension(file.name) === 'canvas';
+}
+
 export function isMarkdownFile(file: FileLike): boolean {
-  if (file.kind && file.kind !== 'file') return false;
+  if ((file.kind && file.kind !== 'file') || isJsonCanvasFile(file)) return false;
   if (MARKDOWN_EXT.has(extension(file.name))) return true;
   const mime = (file.mime ?? '').toLowerCase();
   return mime === 'text/markdown' || mime === 'text/x-markdown';

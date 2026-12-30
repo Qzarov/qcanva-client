@@ -29,7 +29,7 @@
   >
     <slot name="background" />
     <CanvasRulerOverlay :measurements="rulerMeasurements" :settings="rulerSettings" :camera="camera" :viewport-size="viewportSize" />
-    <div class="canvas-world" :style="worldStyle">
+    <div class="canvas-world" :style="worldStyle" :inert="previewOnly || undefined">
       <!-- Groups (rendered behind everything) -->
       <CanvasNodeGroup
         v-for="group in groups"
@@ -221,11 +221,12 @@
     <CanvasMinimap :context="minimapProps" />
 
     <!-- Context menu -->
-    <CanvasContextMenu :context="contextMenuProps" />
+    <CanvasContextMenu v-if="!previewOnly" :context="contextMenuProps" />
 
     <!-- Controls -->
     <CanvasControls :context="controlsProps" />
     <CanvasFileInputs
+      v-if="!previewOnly"
       ref="fileInputs"
       @canvas-selected="onFileSelected"
       @image-selected="onImageSelected"
@@ -430,6 +431,7 @@ export default defineComponent({
     const { effectiveTheme } = useTheme();
     const { mode: mobileInteractionMode } = useMobileCanvasMode();
     const isTouchDevice = isCoarsePointer();
+    const previewOnly = computed(() => props.readonly && props.fileHost?.previewOnly === true);
     const isHandMode = computed(() => isTouchDevice && mobileInteractionMode.value === 'hand');
     // Phone layout - the same breakpoint that shows .mobile-only UI (style.css).
     // There a text card is never edited inline: only the bottom toolbar's
@@ -1785,8 +1787,9 @@ export default defineComponent({
       if (editingNodeId.value) editingNodeId.value = null;
       if (contextMenu.visible) closeContextMenu();
 
-      // Middle button or space held → always pan. Left button → selection box.
-      if (e.button === 1) {
+      // Passive file previews pan with the primary button as well.
+      if (previewOnly.value && e.button === 2) return;
+      if (e.button === 1 || previewOnly.value) {
         isPanning.value = true;
         panStart.x = e.clientX;
         panStart.y = e.clientY;
@@ -1961,7 +1964,7 @@ export default defineComponent({
         if (contextMenu.visible) closeContextMenu();
 
         // Hand mode: read-only pan — skip ALL node/resize/connect interaction.
-        if (isTouchDevice && mobileInteractionMode.value === 'hand') {
+        if (previewOnly.value || (isTouchDevice && mobileInteractionMode.value === 'hand')) {
           isPanning.value = true;
           panStart.x = t.clientX;
           panStart.y = t.clientY;
@@ -2285,7 +2288,7 @@ export default defineComponent({
       }
 
       // Hand mode: pan only — no tap-select, no double-tap edit, no create-on-tap.
-      if (isTouchDevice && mobileInteractionMode.value === 'hand') {
+      if (previewOnly.value || (isTouchDevice && mobileInteractionMode.value === 'hand')) {
         dragNodeId.value = null;
         touchState.touchDragging = false;
         touchState.touchNodeId = null;
@@ -2664,6 +2667,7 @@ export default defineComponent({
       redo,
       canRedo: canRedo.value,
       readonly: props.readonly,
+      previewOnly: previewOnly.value,
       addMenuOpen: addMenuOpen.value,
       addMenuEntries: addMenuEntries.value,
       toggleAddMenu,
@@ -2749,7 +2753,7 @@ export default defineComponent({
           previousViewportContent = viewportMeta.getAttribute('content');
           viewportMeta.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
         }
-        window.addEventListener("keydown", onKeyDown);
+        if (!previewOnly.value) window.addEventListener("keydown", onKeyDown);
         document.addEventListener("pointerdown", onDocumentPointerDown, true);
         measureViewport();
       },
@@ -2771,6 +2775,7 @@ export default defineComponent({
 
     return {
       onScreen,
+      previewOnly,
       rulerGesture,viewportSize,
       t,
       isTouchDevice,

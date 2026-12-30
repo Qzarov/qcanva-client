@@ -151,6 +151,26 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     expect(wrapper.find('[data-folder-file="f-md-1"]').exists()).toBe(true);
   });
 
+  it('opens JSON Canvas in place, still offering the original download action', async () => {
+    const file: DriveItem = {
+      kind: 'file', id: 'local-canvas', name: 'Route.CANVAS', mime: 'application/json',
+      sizeBytes: 200, ownerId: 'user', folderId: 'folder-1',
+      updatedAt: '2026-12-30T12:00:00Z', sortDate: '2026-12-30T12:00:00Z',
+    };
+    vi.mocked(driveApi.getFolderItems).mockResolvedValue({ items: [file], nextCursor: null });
+    const wrapper = mount(DashboardFolderFiles, { props: { folderId: 'folder-1' }, global: { stubs: { RouterLink: true } } });
+    await flushPromises();
+    const card = wrapper.get('[data-folder-file="local-canvas"]');
+    await card.trigger('dblclick');
+    const { downloadDriveFile } = await import('../../api/drive');
+    expect(downloadDriveFile).not.toHaveBeenCalled();
+    expect(wrapper.emitted('open-canvas-file')?.[0]).toEqual([file]);
+    await card.get('[data-folder-file-menu="local-canvas"]').trigger('click');
+    await card.get('[data-action="download"]').trigger('click');
+    expect(downloadDriveFile).toHaveBeenCalledWith(file.id, file.name);
+    wrapper.unmount();
+  });
+
   it('DashboardFolderFiles treats .qdoc as a normal file without import-qdoc action', async () => {
     const qdocFile: DriveItem = {
       kind: 'file',

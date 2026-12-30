@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resourceFolders } from '../api/client';
 import { driveApi } from '../api/drive';
 import { photosApi } from '../api/photos';
-import { resetDashboardReturnOriginForTests } from '../composables/useDashboardReturnOrigin';
+import { isResourceEditorRoute, resetDashboardReturnOriginForTests } from '../composables/useDashboardReturnOrigin';
 import { resetExplorerGroupDnd } from '../composables/useExplorerGroupDnd';
 import { resetExplorerLayoutPrefs } from '../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../composables/useI18n';
@@ -237,6 +237,20 @@ describe('DashboardView private direct-link deep-linking', () => {
     expect(driveApi.getFileMeta).toHaveBeenCalledWith('pdf-shared-1');
     expect(downloadDriveFileMock).toHaveBeenCalledWith('pdf-shared-1', 'Contract.pdf');
     expect(wrapper.find('[data-testid="photo-viewer-stub"]').exists()).toBe(false);
+  });
+
+  it('opens an authorized .canvas file in the read-only viewer instead of importing or downloading it', async () => {
+    vi.mocked(driveApi.getFileMeta).mockResolvedValue({
+      id: 'canvas-file', ownerId: 'owner', folderId: 'folder', name: 'Plan.canvas',
+      hash: 'h', mime: 'application/json', sizeBytes: 512, createdAt: '', updatedAt: '',
+      deletedAt: null, hubCopy: true, availableFrom: ['hub'], replicas: [],
+    });
+    const wrapper = mountDashboard({ file: 'canvas-file' });
+    await flushPromises();
+    expect(push).toHaveBeenCalledWith('/preview/canvas/canvas-file');
+    expect(isResourceEditorRoute({ name: 'canvas-file', path: '/preview/canvas/canvas-file' })).toBe(true);
+    expect(downloadDriveFileMock).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 
   it('opens shared markdown file (?file=<md-id>) in TextDocumentView instead of PhotoViewer', async () => {

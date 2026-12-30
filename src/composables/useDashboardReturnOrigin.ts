@@ -27,6 +27,7 @@ const RESOURCE_ROUTE_NAMES = new Set([
   'canvas',
   'text-document',
   'markdown-file',
+  'canvas-file',
   'html-document',
   'interactive-template',
   'board-template',
@@ -34,6 +35,7 @@ const RESOURCE_ROUTE_NAMES = new Set([
 
 const RESOURCE_PATH_PREFIXES = [
   '/canvas/',
+  '/preview/canvas/',
   '/docs/',
   '/edit/html/',
   '/templates/',

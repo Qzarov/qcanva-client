@@ -678,6 +678,7 @@
                 @toggle-select="toggleSelected"
                 @open-image="openDriveImage"
                 @open-markdown="openDriveMarkdown"
+                @open-canvas-file="openCanvasFile"
                 @previews="folderDrivePreviews = $event"
                 @open-context-menu="({ event, item }) => onGridDriveFileContextMenu(event, item)"
                 @contextmenu="(ev, file) => onGridDriveFileContextMenu(ev, file)"
@@ -801,6 +802,7 @@
                     @toggle-select="toggleSelected"
                     @open-image="openDriveImage"
                     @open-markdown="openDriveMarkdown"
+                    @open-canvas-file="openCanvasFile"
                     @previews="folderDrivePreviews = $event"
                     @open-context-menu="({ event, item }) => onGridDriveFileContextMenu(event, item)"
                     @contextmenu="(ev, file) => onGridDriveFileContextMenu(ev, file)"
@@ -907,6 +909,7 @@
           @open-media="openSpaceMedia"
           @open-markdown="openSpaceMarkdown"
           @open-drive-markdown="openDriveMarkdown"
+          @open-canvas-file="openCanvasFile"
           @drop-on-folder="(targetFolderId, payload) => onDropGroupToFolder(targetFolderId, payload)"
           @toggle-select="toggleSelected"
           @items="spaceFeedItems = $event"
@@ -1735,7 +1738,7 @@ import { useSegmentThumb } from '../composables/useSegmentThumb';
 import { writeRecentViewMode, type RecentViewMode } from '../dashboard/recent-view';
 import { descendantFolderIds, folderIdByResourceKey, folderPaths, isFolderWritable } from '../dashboard/folder-paths';
 import { childFolderCounts, folderLatestChange } from '../dashboard/folder-stats';
-import { displayFileName, editableFileName, isMarkdownFile, isPictureFile, isVideoFile, resolveRenamedFileName } from '../dashboard/thumb-kinds';
+import { displayFileName, editableFileName, isJsonCanvasFile, isMarkdownFile, isPictureFile, isVideoFile, resolveRenamedFileName } from '../dashboard/thumb-kinds';
 import { formatRelativeDate } from '../dashboard/relative-date';
 import { computeVisibleTagFitCount } from '../dashboard/tag-fit';
 import { useDashboardFeedScrollSpy, type FeedSection } from '../composables/useDashboardFeedScrollSpy';
@@ -2116,7 +2119,13 @@ export default defineComponent({
     const tagColors = TAG_COLORS;
     const currentUser = computed(() => getCurrentUser());
     const { fileAccent, recordFileOpen } = provideFileFrequency(() => currentUser.value?.id);
+    const openCanvasFile = (file: { id: string }) => {
+      mobileSidebarOpen.value = false;
+      recordFileOpen('drive-file', file.id);
+      void router.push(buildResourcePath('canvas-file', file.id));
+    };
     const openFileByDownload = async (id: string, name?: string) => {
+      if (name && isJsonCanvasFile({ name })) return openCanvasFile({ id });
       await downloadDriveFile(id, name);
       recordFileOpen('drive-file', id);
     };
@@ -8020,6 +8029,14 @@ export default defineComponent({
       try {
         try {
           const resolved = typeof resolveDrivePath === 'function' ? await resolveDrivePath(normalized) : null;
+          if (resolved?.found && resolved.targetKind === 'file' && resolved.fileId
+              && !resolved.ambiguousCandidates?.length && isJsonCanvasFile({ name: parsed.segments.at(-1)! })) {
+            if (currentRoutePath() === normalized) {
+              pendingHierarchicalPath = null;
+              void router.replace(buildResourcePath('canvas-file', resolved.fileId));
+            }
+            return true;
+          }
           if (resolved?.found && resolved.folderId) {
             pendingHierarchicalPath = null;
             activeSection.value = { kind: 'folder', folderId: resolved.folderId };
@@ -12174,6 +12191,7 @@ export default defineComponent({
       openDriveImage,
       openYandexMarkdown,
       openDriveMarkdown,
+      openCanvasFile,
       openSpaceMarkdown,
       favoriteDisplayName,
       isMarkdownFavorite,
