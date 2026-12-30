@@ -2,6 +2,7 @@
   <article
     ref="cardRef"
     class="wl-card"
+    :data-finish="winterVisible ? plant : undefined"
     :class="{
       'has-media': Boolean(imageSrc),
       'is-hot': isHot,
@@ -19,28 +20,17 @@
     @dblclick="onCardDblClick"
     @keydown="onCardKeydown"
   >
+    <template v-if="winterVisible">
+      <span class="wl-ice-rime" aria-hidden="true" />
+      <span class="wl-warm-glass" aria-hidden="true">
+        <i class="wl-gilding" /><i class="wl-tint" /><i class="wl-gleam" />
+        <WishlistStars v-if="isHot && nearby" />
+      </span>
+    </template>
+    <WishlistFir v-if="firNeeded" :lit="isHot" :plant="plant" />
+
     <!-- Hanging Christmas glass bauble layers: back glass (z:5) -> WebGL flame (z:6) -> front glass + hanger (z:7) -->
-    <div class="wl-bauble-back" aria-hidden="true" />
-    <canvas ref="flameCanvasRef" class="wl-flame-canvas" aria-hidden="true" />
-    <div class="wl-bauble-front" aria-hidden="true">
-      <svg class="wl-bauble-hanger" viewBox="0 0 18 14" aria-hidden="true">
-        <circle cx="9" cy="1.8" r="1.6" fill="#f3dd9e" stroke="#8b6724" stroke-width="0.6" />
-        <line x1="9" y1="3.2" x2="9" y2="6.1" stroke="#e5c882" stroke-width="1.2" stroke-linecap="round" />
-        <circle cx="9" cy="7.3" r="1.7" fill="none" stroke="#f5dfa2" stroke-width="1.1" />
-        <path
-          d="M4.3 12.1 L4.9 8.9 C5.0 8.4, 5.5 8.2, 6.1 8.2 L11.9 8.2 C12.5 8.2, 13.0 8.4, 13.1 8.9 L13.7 12.1 C12.1 11.3, 10.6 11.0, 9.0 11.0 C7.4 11.0, 5.9 11.3, 4.3 12.1 Z"
-          fill="url(#bauble-gold-cap)"
-          stroke="#8b6724"
-          stroke-width="0.55"
-        />
-        <path
-          class="wl-bauble-snow"
-          d="M1.2 13.3 C2.5 10.9, 4.8 10.3, 6.8 10.8 C7.6 9.7, 10.4 9.7, 11.2 10.8 C13.2 10.3, 15.5 10.9, 16.8 13.3 C14.5 12.1, 11.8 11.6, 9.0 11.6 C6.2 11.6, 3.5 12.1, 1.2 13.3 Z"
-          fill="#ffffff"
-        />
-      </svg>
-      <span class="wl-lantern-frost-base" />
-    </div>
+    <WishlistBauble ref="bauble" />
 
     <div v-if="imageSrc" class="wl-card-media">
       <img :src="imageSrc" :alt="item.title" loading="lazy" draggable="false" @error="emit('image-error')" />
@@ -255,8 +245,12 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Check, ChevronDown, ExternalLink, Eye, Gift, Trash2 } from '@lucide/vue';
 import { COARSE_POINTER, matchesMedia } from '../../composables/layoutMedia';
 import { useI18n } from '../../composables/useI18n';
+import { useWinterTheme } from '../../composables/useWinterTheme';
 import { WISHLIST_FIRE_KEY } from '../../composables/useWishlistFireShader';
 import { hostOf, safeHttpUrl, type BoardItem, type WishlistRevealView } from '../../utils/wishlistBoard';
+import WishlistBauble from './WishlistBauble.vue';
+import WishlistStars from './WishlistStars.vue';
+import WishlistFir from './WishlistFir.vue';
 import WishlistRichText from './WishlistRichText.vue';
 
 /**
@@ -300,10 +294,24 @@ const { t } = useI18n();
 const fire = inject(WISHLIST_FIRE_KEY, null);
 
 const cardRef = ref<HTMLElement | null>(null);
-const flameCanvasRef = ref<HTMLCanvasElement | null>(null);
+const bauble = ref<InstanceType<typeof WishlistBauble> | null>(null);
 const descBoxRef = ref<HTMLElement | null>(null);
 
 const isHot = computed(() => props.item.priority === 'high');
+const { winterVisible } = useWinterTheme();
+// Stable for the owner and guests, including after filtering or dragging.
+const plant = computed(() => {
+  let seed = 0;
+  for (const ch of props.item.id) seed = (31 * seed + ch.charCodeAt(0)) | 0;
+  return seed & 1 ? 'rowan' : 'spruce';
+});
+/** Boughs are built for the first flame and then stay, so that they can fold away when it is put out. */
+const wasHot = ref(isHot.value);
+// Release painted canvases and star particles when scrolling long wishlists.
+const nearby = ref(typeof IntersectionObserver === 'undefined');
+let visibility: IntersectionObserver | undefined;
+watch(isHot, (hot) => { if (hot) wasHot.value = true; }, { flush: 'post' });
+const firNeeded = computed(() => winterVisible.value && nearby.value && wasHot.value);
 const itemHref = computed(() => safeHttpUrl(props.item.url));
 const mine = computed(() => props.item.reservations.find((r) => r.isMine) ?? null);
 const showMine = computed(() => !props.canReveal && !props.canEdit && Boolean(mine.value));
@@ -426,8 +434,15 @@ function onCardKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  if (cardRef.value && typeof IntersectionObserver !== 'undefined') {
+    visibility = new IntersectionObserver(([entry]) => {
+      nearby.value = Boolean(entry?.isIntersecting);
+      fire?.setCardNearby(props.item.id, nearby.value);
+    }, { rootMargin: '240px' });
+    visibility.observe(cardRef.value);
+  }
   if (fire && cardRef.value) {
-    fire.registerCard(props.item.id, cardRef.value, flameCanvasRef.value, isHot.value, props.index);
+    fire.registerCard(props.item.id, cardRef.value, bauble.value?.flameCanvasRef ?? null, isHot.value, props.index, nearby.value);
   }
 });
 
@@ -436,6 +451,7 @@ watch(isHot, (nextHot) => {
 });
 
 onBeforeUnmount(() => {
+  visibility?.disconnect();
   if (fire && cardRef.value) {
     fire.unregisterCard(props.item.id, cardRef.value);
   }

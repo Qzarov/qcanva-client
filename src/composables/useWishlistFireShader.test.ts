@@ -151,6 +151,25 @@ describe('useWishlistFireShader', () => {
     expect(getSharedFireShaderEngine().isLost?.()).toBe(false);
   });
 
+  it('defers an offscreen fallback and repaints a static bauble when it comes back', () => {
+    stubReducedMotion(true);
+    const fire = useWishlistFireShader();
+    controllers.push(fire);
+    const { el, canvas } = createCardElement('far');
+    fire.registerCard('far', el, canvas, true, 0, false);
+    fire.flareAll();
+    expect(fire.isLoopRunning()).toBe(false);
+    for (let i = 0; i < 2; i++) {
+      fire.setCardNearby('far', true);
+      expect(fire.isLoopRunning()).toBe(true);
+      vi.advanceTimersByTime(32);
+      expect(fire.isLoopRunning()).toBe(false);
+      expect(canvas.width).toBeGreaterThan(1);
+      fire.setCardNearby('far', false);
+      expect(canvas.width).toBe(1);
+    }
+  });
+
   it('keeps rAF loop asleep when only cold cards are registered', () => {
     const rafSpy = vi.spyOn(globalThis, 'requestAnimationFrame');
     const fire = useWishlistFireShader();
