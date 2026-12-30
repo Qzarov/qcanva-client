@@ -1399,6 +1399,8 @@
       :y="explorerCtxMenu.y"
       :items="explorerCtxMenu.items"
       :empty-area="explorerCtxMenu.emptyArea"
+      :show-empty-create-folder="explorerCtxMenu.canCreate"
+      :show-empty-add="explorerCtxMenu.canCreate"
       :can-create="explorerCtxMenu.canCreate"
       :create-options="explorerCtxMenu.createOptions"
       :can-share="explorerCtxMenu.canShare"
@@ -9721,15 +9723,85 @@ export default defineComponent({
       return null;
     };
 
+    const isReadOnlyRole = (role?: string | null): boolean => (
+      role === 'read' || role === 'viewer'
+    );
+
+    const findFolderForContextItem = (item: ExplorerContextMenuItem) => {
+      if (item.kind !== 'folder' && !item.key.startsWith('folder:')) return null;
+      const folderId = item.id || item.key.replace(/^folder:/, '');
+      if (!folderId) return null;
+      return allFolderSummaries.value.find((f) => f.id === folderId)
+        || allResourceFolders.value.find((f) => f.id === folderId)
+        || null;
+    };
+
     const isWritableQspaceFolderContextItem = (item: ExplorerContextMenuItem): boolean => {
       if (isHomeRootContextItem(item)) return true;
       if (item.kind !== 'folder' && !item.key.startsWith('folder:')) return false;
-      const folderId = item.id || item.key.replace(/^folder:/, '');
-      if (!folderId) return false;
-      const folder = allFolderSummaries.value.find((f) => f.id === folderId)
-        || allResourceFolders.value.find((f) => f.id === folderId);
+      const folder = findFolderForContextItem(item);
       if (!folder) return true;
-      return folder.role !== 'read';
+      return !isReadOnlyRole(folder.role);
+    };
+
+    const isReadOnlyContextItem = (item: ExplorerContextMenuItem): boolean => {
+      if (isSpaceContextItem(item) || isHomeRootContextItem(item) || isAnyYandexContextItem(item)) {
+        return false;
+      }
+      if (item.kind === 'folder' || item.key.startsWith('folder:')) {
+        const folder = findFolderForContextItem(item);
+        return Boolean(folder && isReadOnlyRole(folder.role));
+      }
+      if (
+        item.kind === 'drive-file'
+        || item.kind === 'file'
+        || item.kind === 'photo'
+        || item.kind === 'video'
+        || item.key.startsWith('drive-file:')
+        || item.key.startsWith('photo:')
+      ) {
+        const fileId = item.id || item.key.replace(/^(drive-file:|photo:)/, '');
+        const file = driveFilesByKey.value.get(`drive-file:${fileId}`)
+          || folderDriveFiles.value.find((f) => f.id === fileId)
+          || homeRootDriveFiles.value.find((f) => f.id === fileId);
+        if (file) {
+          const myId = currentUser.value?.id;
+          if (file.ownerId && myId && file.ownerId === myId) return false;
+          if (file.folderId === 'root') return false;
+          if (file.folderId) {
+            const folder = allResourceFolders.value.find((f) => f.id === file.folderId)
+              || allFolderSummaries.value.find((f) => f.id === file.folderId);
+            if (folder) return isReadOnlyRole(folder.role);
+          }
+        }
+        return activeSection.value.kind === 'folder' && isReadOnlyRole(activeFolder.value?.role);
+      }
+      const templateRecord = (
+        item.kind === 'interactive-template'
+        || item.kind === 'board'
+        || item.kind === 'sheet'
+        || item.kind === 'wishlist'
+      )
+        ? interactiveTemplateItems.value.find((tpl) => tpl.id === item.id)
+        : undefined;
+      const resourceRecord = templateRecord
+        || (dashboardItemsByKey.value as ReadonlyMap<string, FolderItem>).get(item.key)
+        || (item.id && item.kind
+          ? (dashboardItemsByKey.value as ReadonlyMap<string, FolderItem>).get(`${toFolderResourceType(item.kind)}:${item.id}`)
+          : undefined);
+      if (resourceRecord) {
+        const recordRole = (resourceRecord as { role?: string | null }).role;
+        if (recordRole) return isReadOnlyRole(recordRole);
+        const myId = currentUser.value?.id;
+        if (resourceRecord.ownerId && myId && resourceRecord.ownerId === myId) return false;
+        const folderId = (resourceRecord as { folderId?: string | null }).folderId;
+        if (folderId) {
+          const folder = allResourceFolders.value.find((f) => f.id === folderId)
+            || allFolderSummaries.value.find((f) => f.id === folderId);
+          if (folder) return isReadOnlyRole(folder.role);
+        }
+      }
+      return activeSection.value.kind === 'folder' && isReadOnlyRole(activeFolder.value?.role);
     };
 
     // Unified bottom horizontal multiselect dock (ПКМ keeps dock in place and triggers spring pulse)
@@ -9829,13 +9901,14 @@ export default defineComponent({
       }
 
       const singleIsWritableQspaceFolder = items.length === 1 && isWritableQspaceFolderContextItem(first);
+      const singleIsReadOnly = items.length === 1 && isReadOnlyContextItem(first);
       const canRename = singleIsSpace
         ? singleSpace?.role === 'owner'
-        : items.length === 1 && renamableKinds.has(first.kind || '');
+        : items.length === 1 && !singleIsReadOnly && renamableKinds.has(first.kind || '');
       const deleteLabel = singleIsSpace && singleSpace && singleSpace.role !== 'owner'
         ? t('spaceLeave')
         : '';
-      let canDelete = true;
+      let canDelete = !singleIsReadOnly;
       if (items.length > 1 && items.every((item) => item.kind === 'folder')) {
         canDelete = deletableFoldersOf(items.map((item) => item.key)).length > 0;
       } else if (items.length === 1 && (
@@ -9857,7 +9930,7 @@ export default defineComponent({
         createOptions: singleIsWritableQspaceFolder ? qspaceCreateOptions.value : [],
         canShare: !(allSpacesOnly && items.length >= 2),
         canFavorite: true,
-        canMove: items.some((i) => !isSpaceContextItem(i)),
+        canMove: items.some((i) => !isSpaceContextItem(i) && !isReadOnlyContextItem(i)),
         canDelete,
         canRename,
         canDownload: !allSpacesOnly,
@@ -10088,7 +10161,7 @@ export default defineComponent({
       const isYandexEmpty = activeSection.value.kind === 'yandex';
       const canCreateHere = isYandexEmpty
         || activeSection.value.kind === 'home'
-        || (activeSection.value.kind === 'folder' && activeFolder.value?.role !== 'read');
+        || (activeSection.value.kind === 'folder' && !isReadOnlyRole(activeFolder.value?.role));
       explorerCtxMenu.value = {
         open: true,
         x: event.clientX,
