@@ -345,7 +345,7 @@ const snippetLines = computed(() => {
 }
 
 :root[data-theme='light'] .format-chip-top {
-  background: rgba(255, 255, 255, 0.92);
+  background: color-mix(in srgb, var(--ui-surface-solid) 92%, transparent);
   box-shadow: 0 2px 8px rgba(23, 32, 25, 0.08);
 }
 
@@ -384,7 +384,7 @@ const snippetLines = computed(() => {
 }
 
 :root[data-theme='light'] .format-chip-compact {
-  background: rgba(255, 255, 255, 0.92);
+  background: color-mix(in srgb, var(--ui-surface-solid) 92%, transparent);
 }
 
 .format-blueprint-snippet {

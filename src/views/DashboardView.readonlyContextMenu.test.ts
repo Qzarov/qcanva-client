@@ -4,6 +4,7 @@ import { nextTick, ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canvas, interactiveTemplates, resourceFolders, textDocuments } from '../api/client';
 import { driveApi } from '../api/drive';
+import { yandexDisk } from '../api/yandexDisk';
 import { resetDashboardReturnOriginForTests } from '../composables/useDashboardReturnOrigin';
 import { resetExplorerGroupDnd } from '../composables/useExplorerGroupDnd';
 import { resetExplorerLayoutPrefs } from '../composables/useExplorerLayoutPrefs';
@@ -173,6 +174,15 @@ vi.mock('../api/drive', async () => {
           return {
             items: [
               { id: 'file-own', name: 'Mine.pdf', folderId: 'f-own', ownerId: 'user-1', sizeBytes: 1200, mimeType: 'application/pdf' },
+            ],
+            nextCursor: null,
+          };
+        }
+        if (folderId === 'root') {
+          return {
+            items: [
+              { id: 'file-own-root', name: 'OwnRoot.pdf', folderId: 'root', ownerId: 'user-1', sizeBytes: 1200, mimeType: 'application/pdf' },
+              { id: 'file-foreign-root', name: 'ForeignRoot.pdf', folderId: 'root', ownerId: 'user-2', sizeBytes: 1200, mimeType: 'application/pdf' },
             ],
             nextCursor: null,
           };
@@ -414,5 +424,122 @@ describe('DashboardView read-only context menu permissions (T-022)', () => {
     expect(interactiveTemplates.list).toHaveBeenCalled();
     expect(resourceFolders.list).toHaveBeenCalled();
     expect(driveApi.getFolderItems).toHaveBeenCalled();
+  });
+
+  it('hides move-unified for read-only folders, files, and resources even when Yandex Disk is connected', async () => {
+    vi.mocked(yandexDisk.status).mockResolvedValueOnce({
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'vlad',
+      displayName: 'Vlad',
+    });
+    const wrapper = mountDashboard('/files');
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const ctxEv = () => new MouseEvent('contextmenu', { clientX: 80, clientY: 80 });
+
+    // Read-only folder: move-unified stays hidden despite Yandex Disk being connected.
+    vm.onTreeContextMenu({
+      event: ctxEv(),
+      nodeKey: 'folder:f-ro',
+      kind: 'folder',
+      targetId: 'f-ro',
+      selectedKeys: [],
+    });
+    await nextTick();
+    let menu = wrapper.get('[data-explorer-context-menu]');
+    expect(menu.find('[data-ctx-action="move-unified"]').exists()).toBe(false);
+    expect(menu.find('[data-ctx-action="rename"]').exists()).toBe(false);
+    expect(menu.find('[data-ctx-action="delete"]').exists()).toBe(false);
+
+    // Read-only file inside f-ro: move-unified stays hidden.
+    vm.selectDashboardSection({ kind: 'folder', folderId: 'f-ro' });
+    await flushPromises();
+    await nextTick();
+    vm.onGridDriveFileContextMenu(ctxEv(), {
+      id: 'file-ro',
+      name: 'ReadOnly.pdf',
+      folderId: 'f-ro',
+      ownerId: 'user-2',
+    });
+    await nextTick();
+    menu = wrapper.get('[data-explorer-context-menu]');
+    expect(menu.find('[data-ctx-action="move-unified"]').exists()).toBe(false);
+    expect(menu.find('[data-ctx-action="download"]').exists()).toBe(true);
+
+    // Read-only canvas & interactive template: move-unified stays hidden.
+    for (const target of [
+      { type: 'canvas', id: 'c-ro', title: 'RO Canvas' },
+      { type: 'interactive-template', id: 'tpl-ro', title: 'RO Board' },
+    ]) {
+      vm.onGridItemContextMenu(ctxEv(), target);
+      await nextTick();
+      menu = wrapper.get('[data-explorer-context-menu]');
+      expect(menu.find('[data-ctx-action="move-unified"]').exists()).toBe(false);
+    }
+
+    // Writable own folder and own file keep move-unified (including Yandex export).
+    vm.onTreeContextMenu({
+      event: ctxEv(),
+      nodeKey: 'folder:f-own',
+      kind: 'folder',
+      targetId: 'f-own',
+      selectedKeys: [],
+    });
+    await nextTick();
+    menu = wrapper.get('[data-explorer-context-menu]');
+    expect(menu.find('[data-ctx-action="move-unified"]').exists()).toBe(true);
+
+    vm.selectDashboardSection({ kind: 'folder', folderId: 'f-own' });
+    await flushPromises();
+    await nextTick();
+    vm.onGridDriveFileContextMenu(ctxEv(), {
+      id: 'file-own',
+      name: 'Mine.pdf',
+      folderId: 'f-own',
+      ownerId: 'user-1',
+    });
+    await nextTick();
+    menu = wrapper.get('[data-explorer-context-menu]');
+    expect(menu.find('[data-ctx-action="move-unified"]').exists()).toBe(true);
+  });
+
+  it('treats a foreign file with folderId="root" as read-only while keeping own root files writable', async () => {
+    const wrapper = mountDashboard('/files');
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const ctxEv = () => new MouseEvent('contextmenu', { clientX: 80, clientY: 80 });
+
+    vm.selectDashboardSection({ kind: 'home' });
+    await flushPromises();
+    await nextTick();
+
+    // Foreign file from another user's root is read-only.
+    vm.onGridDriveFileContextMenu(ctxEv(), {
+      id: 'file-foreign-root',
+      name: 'ForeignRoot.pdf',
+      folderId: 'root',
+      ownerId: 'user-2',
+    });
+    await nextTick();
+    let menu = wrapper.get('[data-explorer-context-menu]');
+    expect(menu.find('[data-ctx-action="rename"]').exists()).toBe(false);
+    expect(menu.find('[data-ctx-action="move-unified"]').exists()).toBe(false);
+    expect(menu.find('[data-ctx-action="delete"]').exists()).toBe(false);
+    expect(menu.find('[data-ctx-action="download"]').exists()).toBe(true);
+
+    // Own file in own root stays writable.
+    vm.onGridDriveFileContextMenu(ctxEv(), {
+      id: 'file-own-root',
+      name: 'OwnRoot.pdf',
+      folderId: 'root',
+      ownerId: 'user-1',
+    });
+    await nextTick();
+    menu = wrapper.get('[data-explorer-context-menu]');
+    expect(menu.find('[data-ctx-action="rename"]').exists()).toBe(true);
+    expect(menu.find('[data-ctx-action="move-unified"]').exists()).toBe(true);
+    expect(menu.find('[data-ctx-action="delete"]').exists()).toBe(true);
   });
 });

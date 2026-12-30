@@ -248,6 +248,9 @@ const thumbs = shallowReactive(new Map<string, string | null>());
 const thumbFetching = new Set<string>();
 const thumbFailed = shallowReactive(new Set<string>());
 const thumbFallbackHashes = new Set<string>();
+/** Larger pictures of the tiles, laid over the small ones; `null` = there is none. */
+const largerThumbs = shallowReactive(new Map<string, string | null>());
+const largerFetching = new Set<string>();
 const thumbGrantVersion = ref(0);
 let firstScreenReadyEmitted = false;
 let visibleTaskItems = new Map<string, FeedItem>();
@@ -2177,6 +2180,7 @@ async function refresh(): Promise<void> {
     resetYandexStatusState();
     thumbFailed.clear();
     thumbFallbackHashes.clear();
+    largerThumbs.clear();
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     syncExternalFeed(wasExternalReady);
@@ -2235,6 +2239,7 @@ async function refresh(): Promise<void> {
     failed.clear();
     thumbFailed.clear();
     thumbFallbackHashes.clear();
+    largerThumbs.clear();
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     status.value = 'ready';
@@ -2937,15 +2942,14 @@ function syncCompletedTileImgs(): void {
     const fileId = el.closest('[data-file-id]')?.getAttribute('data-file-id');
     if (!fileId || loadedTileImgIds.has(fileId)) continue;
     markTileImgLoaded(fileId);
+    const item = visibleTaskItems.get(fileId) ?? findItem(fileId);
+    if (item) requestLargerThumb(item);
     thumbScheduler.onLoaded(fileId);
     anyLoaded = true;
   }
   if (anyLoaded) checkFirstScreenReady();
 }
 
-/** Larger pictures of the tiles, laid over the small ones; `null` = there is none. */
-const largerThumbs = shallowReactive(new Map<string, string | null>());
-const largerFetching = new Set<string>();
 /** Tiles that fly by do not need it. */
 const LARGER_MAX_VELOCITY = 1.5;
 
@@ -3540,6 +3544,7 @@ watch(
     wasExternalReady = false;
     thumbFailed.clear();
     thumbFallbackHashes.clear();
+    largerThumbs.clear();
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     resetReachEndGuard();
@@ -3560,6 +3565,7 @@ watch(
       } else {
         thumbFailed.clear();
         thumbFallbackHashes.clear();
+        largerThumbs.clear();
         visibleTaskItems = new Map();
         thumbScheduler.reset();
         syncExternalFeed(false);
@@ -3570,6 +3576,7 @@ watch(
     wasExternalReady = false;
     thumbFailed.clear();
     thumbFallbackHashes.clear();
+    largerThumbs.clear();
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     keptAnchor = null;

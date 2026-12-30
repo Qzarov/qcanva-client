@@ -115,4 +115,39 @@ describe('the wall of large photos', () => {
     expect(wrapper.get('[data-file-placeholder-text]').text()).toBe('CR3');
     wrapper.unmount();
   });
+
+  it('retries preview fetch after a feed reset clears failed largerThumbs entries', async () => {
+    const item = mkItem();
+    const wrapper = await wall(item, 300);
+    expect(wrapper.get('.pf-larger').attributes('src')).toContain('size=preview');
+    await wrapper.get('.pf-larger').trigger('error');
+    expect(wrapper.find('.pf-larger').exists()).toBe(false);
+
+    // Changing externalFeedKey resets largerThumbs so a subsequent refresh/load can request preview again.
+    renditionUrlMock.mockClear();
+    await wrapper.setProps({ externalFeedKey: 'feed-2', externalItems: [item] });
+    for (let i = 0; i < 5; i++) await flushPromises();
+    await wrapper.get('img.pf-img').trigger('load');
+    for (let i = 0; i < 3; i++) await flushPromises();
+
+    expect(wrapper.find('.pf-larger').exists()).toBe(true);
+    expect(renditionUrlMock).toHaveBeenCalledWith('h-1', 'preview');
+    wrapper.unmount();
+  });
+
+  it('requests larger preview when syncCompletedTileImgs detects an already-cached img without @load', async () => {
+    const item = mkItem();
+    const wrapper = await wall(item, 300, false);
+    const imgEl = wrapper.get('img.pf-img').element as HTMLImageElement;
+    Object.defineProperty(imgEl, 'complete', { configurable: true, value: true });
+    Object.defineProperty(imgEl, 'naturalWidth', { configurable: true, value: 250 });
+
+    // Re-trigger syncCompletedTileImgs via a benign externalItems update while img is already complete.
+    await wrapper.setProps({ externalItems: [item] });
+    for (let i = 0; i < 4; i++) await flushPromises();
+
+    expect(wrapper.find('.pf-larger').exists()).toBe(true);
+    expect(wrapper.get('.pf-larger').attributes('src')).toContain('size=preview');
+    wrapper.unmount();
+  });
 });

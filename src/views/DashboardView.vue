@@ -9689,7 +9689,13 @@ export default defineComponent({
       if (explorerCtxMenu.value.emptyArea || activeSection.value.kind === 'trash') return false;
       const items = explorerCtxMenu.value.items;
       if (!items.length) return false;
-      if (items.some((item) => isAnyYandexContextItem(item) || isSpaceContextItem(item) || isHomeRootContextItem(item) || item.key.startsWith('y:'))) {
+      if (items.some((item) => (
+        isAnyYandexContextItem(item)
+        || isSpaceContextItem(item)
+        || isHomeRootContextItem(item)
+        || isReadOnlyContextItem(item)
+        || item.key.startsWith('y:')
+      ))) {
         return false;
       }
       return hasYandexExportPayload(partitionQspaceExportItems(items));
@@ -9767,11 +9773,14 @@ export default defineComponent({
         if (file) {
           const myId = currentUser.value?.id;
           if (file.ownerId && myId && file.ownerId === myId) return false;
-          if (file.folderId === 'root') return false;
+          if (!file.ownerId && file.folderId === 'root') return false;
           if (file.folderId) {
             const folder = allResourceFolders.value.find((f) => f.id === file.folderId)
               || allFolderSummaries.value.find((f) => f.id === file.folderId);
             if (folder) return isReadOnlyRole(folder.role);
+          }
+          if (file.ownerId && myId && file.ownerId !== myId && file.folderId === 'root') {
+            return true;
           }
         }
         return activeSection.value.kind === 'folder' && isReadOnlyRole(activeFolder.value?.role);
