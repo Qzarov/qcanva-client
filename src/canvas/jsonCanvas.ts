@@ -20,6 +20,18 @@ export function isCanvasColor(value: unknown): value is string {
   return typeof value === 'string' && /^(?:[1-6]|#[0-9a-f]{6})$/i.test(value);
 }
 
+// Cards use numbered theme classes, arbitrary HEX values use a custom border.
+// The SVG layer needs a literal CSS color for both the line and the arrowhead.
+const edgePresets = ['#fb464c', '#e9973f', '#e0de71', '#44cf6e', '#53dfdd', '#a882ff'];
+
+export function jsonCanvasNodeColor(color?: string) {
+  return color?.startsWith('#') ? { borderColor: color } : { color };
+}
+
+export function jsonCanvasEdgeColor(color?: string) {
+  return color?.startsWith('#') ? color : edgePresets[Number(color) - 1];
+}
+
 export function isCanvasSide(value: unknown): value is Side {
   return value === 'top' || value === 'bottom' || value === 'left' || value === 'right';
 }

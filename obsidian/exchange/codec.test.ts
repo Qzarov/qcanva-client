@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { zipSync } from 'fflate';
+import { computed, shallowRef } from 'vue';
+import { groupColorClass, nodeColorClass, nodePosition } from '../../src/canvas/nodePresentation';
+import { useCanvasEdgeGeometry } from '../../src/canvas/useCanvasEdgeGeometry';
 import { decode } from '../codec';
 import { convertCanvas, type ConversionOptions } from './codec';
 
@@ -25,6 +28,42 @@ const convert = (data: unknown, options: ConversionOptions = inbound) =>
 const exportBoard = (nodes: object[], extra = {}) => convert(qdoc(nodes, extra), outbound);
 
 describe('JSON Canvas and standalone Q Space conversion', () => {
+  it('renders CSS border colors and literal SVG stroke colors before restoring the original JSON values', () => {
+    const nodes = [b, a, { ...a, id: 'text', color: '#3C3C2d' }, { ...b, id: 'group', color: '3' }];
+    const colors = ['1', '2', '3', '4', '5', '6', '#53dfdd', '#Eb0Cc9'];
+    const edges = colors.map((color, i) => ({ ...edge, id: 'e' + i, color }));
+    const result = convert({ nodes, edges });
+    const data = JSON.parse(result.text);
+    expect(nodeColorClass(data.nodes[1])).toBe('node-color-5');
+    expect(groupColorClass(data.nodes[3])).toBe('group-color-3');
+    expect(groupColorClass(data.nodes[0])).toBe('');
+    expect(nodeColorClass(data.nodes[2])).toBe('');
+    expect(nodePosition(data.nodes[0]).borderColor).toBe('#0fAB09');
+    expect(nodePosition(data.nodes[2]).borderColor).toBe('#3C3C2d');
+    const geometry = useCanvasEdgeGeometry(shallowRef(data.nodes), shallowRef(data.edges),
+      computed(() => new Set(nodes.map(n => n.id))), () => true);
+    expect(geometry.renderedEdges.value.map(e => e.color)).toEqual([
+      '#fb464c', '#e9973f', '#e0de71', '#44cf6e', '#53dfdd', '#a882ff', '#53dfdd', '#Eb0Cc9',
+    ]);
+    expect(geometry.arrowMarkerId(geometry.renderedEdges.value[4]?.color, false)).toBe('arrowhead-53dfdd');
+    const back = convert(data, outbound);
+    expect(back.losses).toEqual([]);
+    expect(JSON.parse(back.text)).toEqual({ nodes, edges: edges.map(e => ({ ...e, fromEnd: 'none', toEnd: 'arrow' })) });
+  });
+  it('honors a changed or cleared stroke and changed card styles instead of reverting them to stale presets', () => {
+    const data = JSON.parse(convert({ nodes: [a, b], edges: [edge, { ...edge, id: 'e2' }] }).text);
+    data.edges[0].color = '#53dfdd';
+    delete data.edges[1].color;
+    data.nodes[1].borderColor = '#bbbbbb';
+    const back = JSON.parse(convert(data, outbound).text);
+    expect(back.edges[0].color).toBe('#53dfdd');
+    expect(back.edges[1]).not.toHaveProperty('color');
+    expect(back.nodes[1].color).toBe('#bbbbbb');
+    data.nodes[1].color = '1';
+    const conflict = convert(data, outbound);
+    expect(JSON.parse(conflict.text).nodes[1].color).toBe('1');
+    expect(conflict.losses.length).toBeGreaterThan(0);
+  });
   it('picks up native attachment renames by their exact vault paths and refuses stale names', () => {
     const current = 'Фото/новое имя.png';
     const renamed = { ...inbound, files: [{ path: current }, { path: 'Личное/Камни 2.png' }] };
@@ -54,7 +93,7 @@ describe('JSON Canvas and standalone Q Space conversion', () => {
     expect(doc).toMatchObject({ editable: true, bound: false, kind: 'json' });
     expect(doc.payload.nodes[2]).toMatchObject({ type: 'image', file: '../Фото/Камни 2.png' });
     expect(doc.payload.nodes[3]).toMatchObject({ type: 'text', text: '[[./План.md#^block|План]]' });
-    expect(doc.payload.edges[0]).toMatchObject({ ...edge, arrowType: 'end' });
+    expect(doc.payload.edges[0]).toMatchObject({ ...edge, color: '#e9973f', arrowType: 'end' });
     const back = convert(utf(result.text), outbound);
     expect(JSON.parse(back.text)).toEqual({ ...source, edges: [{ ...edge, fromEnd: 'none', toEnd: 'arrow' }] });
     expect(back.files).toBe(2);
@@ -66,7 +105,7 @@ describe('JSON Canvas and standalone Q Space conversion', () => {
   ])('handles %s → %s arrow ends', (fromEnd, toEnd, arrowType) => {
     const link = { ...edge, fromEnd, toEnd };
     const result = convert({ nodes: [a, b], edges: [link] });
-    expect(JSON.parse(result.text).edges[0]).toMatchObject({ ...edge, arrowType });
+    expect(JSON.parse(result.text).edges[0]).toMatchObject({ ...edge, color: '#e9973f', arrowType });
     expect(JSON.parse(convert(utf(result.text), outbound).text).edges).toEqual([link]);
   });
   it('preserves changed file-link cards as text and leaves regular wikilinks alone', () => {

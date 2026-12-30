@@ -1,5 +1,6 @@
 import {
-  isCanvasColor, isCanvasSide, parseJsonCanvas, type JsonCanvasNode, type JsonCanvasEdge,
+  isCanvasColor, isCanvasSide, jsonCanvasEdgeColor, jsonCanvasNodeColor, parseJsonCanvas,
+  type JsonCanvasNode, type JsonCanvasEdge,
 } from '../../src/canvas/jsonCanvas';
 import { decode, hasCanvasMetadata, type Doc, type Item } from '../codec';
 import { jsonLimit, readObject } from '../codec/json';
@@ -143,7 +144,7 @@ function importCanvas(bytes: Uint8Array, links: CanvasLinks, losses: Set<string>
   for (const n of data.nodes) {
     if (n.hidden) { losses.add(hidden); continue; }
     const { id, x, y, width, height, color, type } = n;
-    const base = { id, x, y, width, height, color, zIndex: nodes.length + 1 };
+    const base = { id, x, y, width, height, ...jsonCanvasNodeColor(color), zIndex: nodes.length + 1 };
     const keys = { text: 'text', link: 'url', group: 'label background backgroundStyle', file: 'file subpath' };
     if (extra(n, 'id type x y width height color hidden ' + keys[type])) losses.add(unsupported);
     switch (n.type) {
@@ -162,7 +163,9 @@ function importCanvas(bytes: Uint8Array, links: CanvasLinks, losses: Set<string>
     if (extra(e, 'id fromNode toNode fromSide toSide label color fromEnd toEnd hidden')) losses.add(unsupported);
     const start = e.fromEnd === 'arrow', end = e.toEnd !== 'none';
     const arrowType = start ? (end ? 'both' : 'start') : (end ? 'end' : 'none');
-    edges.push({ id, fromNode, toNode, fromSide, toSide, label: label && links.safeText(label), color, arrowType });
+    // Distinguish a numbered preset from an explicit HEX value equal to that preset.
+    edges.push({ id, fromNode, toNode, fromSide, toSide, label: label && links.safeText(label), arrowType,
+      color: jsonCanvasEdgeColor(color), obsidianColorPreset: color?.length === 1 ? color : undefined });
   }
   return { format: 'qcanvas/v1', nodes, edges, drawings: [] };
 }
@@ -179,11 +182,12 @@ function exportCanvas(doc: Doc, links: CanvasLinks, losses: Set<string>) {
   const nodes: JsonCanvasNode[] = [], edges: JsonCanvasEdge[] = [];
   for (const n of [...doc.payload.nodes].sort((a, b) => (a.zIndex ?? 10) - (b.zIndex ?? 10))) {
     if (n.hidden) { losses.add(hidden); continue; }
-    if (extra(n, 'id type x y width height color zIndex hidden text file label url obsidianFileLink'))
+    if (extra(n, 'id type x y width height color borderColor zIndex hidden text file label url obsidianFileLink')
+      || (n.color && n.borderColor))
       losses.add('Дополнительное оформление, блокировки и другие поля останутся в Q Space.');
     const { id, x, y, width, height } = n;
     const base = { id, x: Math.round(x), y: Math.round(y), width: Math.max(1, Math.round(width)),
-      height: Math.max(1, Math.round(height)), color: color(n.color) };
+      height: Math.max(1, Math.round(height)), color: color(n.color || n.borderColor) };
     if (![x, y, width, height].every(Number.isInteger)) losses.add('Координаты и размеры будут округлены.');
     const inherited = doc.blockedRefs.get(id);
     const blockAll = !inherited && doc.blockedNodeIds.has(id);
@@ -212,15 +216,17 @@ function exportCanvas(doc: Doc, links: CanvasLinks, losses: Set<string>) {
   for (const e of doc.payload.edges) {
     if (e.fromEdge) { losses.add('Связи, начинающиеся на других связях, пропущены.'); continue; }
     if (e.hidden || !available.has(e.fromNode) || !available.has(e.toNode)) { losses.add(hidden); continue; }
-    if (extra(e, 'id fromNode toNode fromSide toSide label color arrowType hidden thickness lineStyle')
+    if (extra(e, 'id fromNode toNode fromSide toSide label color arrowType hidden thickness lineStyle obsidianColorPreset')
       || (e.thickness && e.thickness !== 2) || (e.lineStyle && e.lineStyle !== 'solid'))
       losses.add('У связей будет стандартное оформление.');
     const { id, fromNode, toNode, fromSide, toSide, label, arrowType = 'end' } = e;
     if ((fromSide && !isCanvasSide(fromSide)) || (toSide && !isCanvasSide(toSide))
       || !['start', 'end', 'both', 'none'].includes(arrowType))
       losses.add('Нестандартные концы связей будут заменены.');
+    const preset: unknown = e.obsidianColorPreset;
+    const unchanged = isCanvasColor(preset) && preset.length === 1 && jsonCanvasEdgeColor(preset) === e.color;
     edges.push({
-      id, fromNode, toNode, color: color(e.color), label: label == null ? undefined : links.safeText(label),
+      id, fromNode, toNode, color: unchanged ? preset : color(e.color), label: label == null ? undefined : links.safeText(label),
       fromSide: isCanvasSide(fromSide) ? fromSide : undefined,
       toSide: isCanvasSide(toSide) ? toSide : undefined,
       fromEnd: arrowType === 'start' || arrowType === 'both' ? 'arrow' : 'none',
