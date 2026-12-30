@@ -41,8 +41,11 @@ await build({
       name: 'inline-file-editor',
       resolveId(id) {
         if (id === 'virtual:qspace-editor') return '\0' + id;
+        if (id === '../api/public-origin') return '\0no-public-origin';
       },
       load(id) {
+        // Only buildResourcePath is used. The hub origin must come from the local service.
+        if (id === '\0no-public-origin') return 'export function getPublicOrigin(){ throw Error() }';
         if (id === '\0virtual:qspace-editor') {
           return 'export const js=' + JSON.stringify(app.code) + ', css=' + JSON.stringify(styles.source);
         }

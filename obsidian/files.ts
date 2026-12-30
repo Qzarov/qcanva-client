@@ -2,7 +2,10 @@ import { App, FileSystemAdapter, FuzzySuggestModal, Notice, TFile } from 'obsidi
 import { checkVaultPath } from './storage';
 import { createVaultDrop, resolveVaultLink, findVaultLinks } from './links';
 import { decode, type Doc, type Payload } from './codec';
-import { statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { Agent } from './storage/agent';
+import { inside } from './storage/path';
 
 const MiB = 1024 * 1024;
 const mime: Record<string, string> = {
@@ -19,11 +22,19 @@ export function imageType(file: TFile) {
 }
 
 export class Files {
+  readonly agent = new Agent();
   constructor(readonly app: App) {}
+  get base() {
+    const adapter = this.app.vault.adapter;
+    if (!(adapter instanceof FileSystemAdapter)) throw Error('Нужен локальный vault на компьютере.');
+    return adapter.getBasePath();
+  }
   path(path: string, options: { localOnly?: boolean; forCreate?: boolean } = {}) {
-    const vault = this.app.vault;
-    if (!(vault.adapter instanceof FileSystemAdapter)) throw Error('Нужен локальный vault на компьютере.');
-    return checkVaultPath(vault.adapter.getBasePath(), path, { ...options, configDir: vault.configDir });
+    return checkVaultPath(this.base, path, {
+      ...options,
+      configDir: this.app.vault.configDir,
+      agentRoots: this.agent.roots,
+    });
   }
   current(file: TFile, path: string, localOnly = false) {
     if (file.path !== path || this.app.vault.getFileByPath(path) !== file)
@@ -41,6 +52,7 @@ export class Files {
   }
   async create(name: string, body: string, ext = 'qcanvas') {
     const vault = this.app.vault;
+    await this.agent.refresh(this.base);
     const stem =
       name
         .replace(/[\\/:*?"<>|#\[\]]/g, ' ')
@@ -60,8 +72,13 @@ export class Files {
     const result = resolveVaultLink(raw, source.path, this.app.vault.getFiles(), { movedCopy });
     if (result.status !== 'resolved') return null;
     const file = this.app.vault.getFileByPath(result.path);
-    if (!file || this.current(file, result.path).managed !== this.current(source, source.path).managed)
-      return null;
+    if (!file) return null;
+    const from = this.current(source, source.path);
+    const to = this.current(file, result.path);
+    if (from.managed !== to.managed) return null;
+    for (const root of this.agent.roots) {
+      if (inside(root, from.absolute) !== inside(root, to.absolute)) return null;
+    }
     return { file, subpath: result.subpath };
   }
   drop(source: TFile, file: TFile) {
@@ -73,16 +90,19 @@ export class Files {
 
 export class Picker extends FuzzySuggestModal<TFile> {
   constructor(
-    app: App,
+    private files: Files,
     private kind: string,
     private choose: (file: TFile) => void,
   ) {
-    super(app);
+    super(files.app);
     this.setPlaceholder('Выберите файл хранилища');
   }
   getItems() {
+    const base = realpathSync.native(this.files.base);
+    const roots = [...this.files.agent.roots];
     return this.app.vault.getFiles().filter((file) => {
-      if (/^qspace\//i.test(file.path)) return false;
+      if (/^qspace\//i.test(file.path) || roots.some((root) => inside(root, join(base, file.path))))
+        return false;
       const kind = imageType(file)
         ? 'image'
         : file.extension === 'md'
@@ -143,6 +163,8 @@ export function notify(error: unknown) {
 export async function preview(files: Files, el: HTMLElement, sourcePath: string) {
   const source = files.app.vault.getFileByPath(sourcePath);
   if (!source) return;
+  if (!el.querySelector('.internal-embed[src$=".qcanvas" i]')) return;
+  await files.agent.refresh(files.base);
   for (const embed of el.querySelectorAll<HTMLElement>('.internal-embed[src]')) {
     const src = embed.getAttribute('src');
     if (!src || !/\.qcanvas$/i.test(src)) continue;

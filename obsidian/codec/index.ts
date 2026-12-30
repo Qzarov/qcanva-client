@@ -9,6 +9,8 @@ export type Doc = Readonly<{
   kind: 'zip' | 'json';
   payload: Payload;
   bound: boolean;
+  /** Navigation hint from the file. Never use this to authorize a write. */
+  canvasId?: string;
   hasNestedId: boolean;
   editable: boolean;
   canDetach: boolean;
@@ -39,13 +41,15 @@ function readZip(bytes: Uint8Array) {
   const content = readObject(files.get('content.json')!);
   check(content.root.format === undefined || content.root.format === format);
   content.root.title ??= manifest.title;
-  return content;
+  return { ...content, docId: manifest.docId };
 }
 
 export function decode(bytes: Uint8Array): Doc {
   const zip = bytes[0] === 0x50 && bytes[1] === 0x4b;
   if (!zip && bytes.length > jsonLimit) throw new Error('Файл QCanvas превышает 10 МиБ.');
-  const { root, lossless, hasNestedId, source } = zip ? readZip(bytes) : readObject(bytes);
+  const parsed = zip ? readZip(bytes) : readObject(bytes);
+  const { root, lossless, hasNestedId, source } = parsed;
+  const canvasId = 'docId' in parsed ? parsed.docId : root.qspace_id;
   if (!zip && root.format !== format) throw new Error('Неизвестная версия файла QCanvas.');
   const { canvas, supported, blockedNodeIds } = inspect(root);
   const bound = zip || Object.hasOwn(root, 'qspace_id');
@@ -69,6 +73,7 @@ export function decode(bytes: Uint8Array): Doc {
     kind: zip ? 'zip' : 'json',
     payload: structuredClone({ nodes, edges, drawings }),
     bound,
+    canvasId: typeof canvasId === 'string' ? canvasId : undefined,
     hasNestedId,
     editable: canDetach && !bound,
     canDetach,

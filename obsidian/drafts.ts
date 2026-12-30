@@ -12,7 +12,7 @@ export interface Draft {
 /** Profile-local, transactional recovery. Nothing is written to the vault or its config folder. */
 export class Drafts {
   private db?: Promise<IDBDatabase>;
-  constructor(private app: App) {}
+  constructor(private app: App, private files: Files) {}
   private open() {
     if (!this.db)
       this.db = new Promise((resolve, reject) => {
@@ -57,7 +57,7 @@ export class Drafts {
       .split('/')
       .pop()!
       .replace(/\.qcanvas$/i, '');
-    const files = new Files(this.app);
+    const files = this.files;
     const source = draft.emergency
       ? JSON.stringify({
           format: 'qcanvas/v1',

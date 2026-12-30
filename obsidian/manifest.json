@@ -1,7 +1,7 @@
 {
   "id": "qspace-canvas",
   "name": "Q Space Canvas",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minAppVersion": "1.8.7",
   "description": "Открывает холсты Q Space и редактирует локальные файлы .qcanvas в хранилище.",
   "author": "Q Space",

@@ -15,7 +15,8 @@ const status: Record<SaveStatus, string> = {
   error: 'Не удалось сохранить файл. Доступна копия.',
   'draft-error': 'Не удалось записать черновик. Сохраните копию перед закрытием.',
 };
-const textOf = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+const textOf = (bytes: Uint8Array) =>
+  new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 const asBytes = (text: string) => new TextEncoder().encode(text);
 const miniKey = VIEW + ':minimap';
 
@@ -33,7 +34,7 @@ function lock(name: string) {
 }
 export default class CanvasPlugin extends Plugin {
   files = new Files(this.app);
-  drafts = new Drafts(this.app);
+  drafts = new Drafts(this.app, this.files);
   cameras = new Map<string, object>();
   drag?: TFile;
   onload() {
@@ -115,7 +116,9 @@ class CanvasFileView extends FileView {
       this.opened?.menu(menu);
       menu.showAtMouseEvent(e);
     });
-    this.badge = this.addAction('hard-drive', 'На диске', (e) => this.opened?.showStatus(e));
+    this.badge = this.addAction('hard-drive', 'На диске', (e) => {
+      void this.opened?.showStatus(e).catch(notify);
+    });
     this.addAction('search', 'Поиск по канвасу', () => this.opened?.frame?.post('find'));
     this.jump = this.addAction('link', 'Открыть заметку', (e) => this.opened?.jump(e));
     this.jump.hide();
@@ -188,6 +191,8 @@ class CanvasFileView extends FileView {
     const path = file.path;
     try {
       const files = this.plugin.files;
+      await files.agent.refresh(files.base);
+      if (generation !== this.gen || file.path !== path) return;
       const bytes = await files.read(file);
       // Obsidian may restore the same view twice when enabling plugins at launch.
       if (generation !== this.gen || file.path !== path) return;
@@ -485,7 +490,8 @@ class OpenCanvas {
     });
   }
   jump(e: MouseEvent) {
-    if (this.selection) void this.follow(this.selection, e.ctrlKey || e.metaKey ? 'tab' : false).catch(notify);
+    if (this.selection)
+      void this.follow(this.selection, e.ctrlKey || e.metaKey ? 'tab' : false).catch(notify);
   }
   private linkMenu(m: any) {
     const r = this.frame!.element.getBoundingClientRect();
@@ -533,7 +539,7 @@ class OpenCanvas {
   }
   pick(kind: string) {
     if (!this.active || !this.session) return;
-    new Picker(this.app, kind, (file) => {
+    new Picker(this.files, kind, (file) => {
       try {
         this.insert(file);
       } catch (e) {
@@ -562,7 +568,12 @@ class OpenCanvas {
     if (!this.active) return;
     if (this.draft || this.emergency) {
       // A failed write to the profile must not prevent recovery directly from memory.
-      const record = this.draft ?? { path: this.path, id: '', text: this.lastValid, emergency: this.emergency };
+      const record = this.draft ?? {
+        path: this.path,
+        id: '',
+        text: this.lastValid,
+        emergency: this.emergency,
+      };
       await this.view.plugin.drafts.recover(record);
       if (this.draft && this.active) await this.view.onLoadFile(this.file);
       return;
@@ -581,9 +592,40 @@ class OpenCanvas {
       'canvas',
     );
   }
-  showStatus(e: MouseEvent) {
+  async showStatus(e: MouseEvent) {
+    const { absolute } = this.files.current(this.file, this.path);
+    const report = await this.files.agent.report(this.files.base, absolute, this.doc.canvasId);
+    if (!this.active) return;
+    const { managed } = this.files.current(this.file, this.path);
+    if (managed && this.session) {
+      await this.frame?.flush();
+      if (!this.active) return;
+      this.session.invalidate();
+      if (!this.session.dirty) await this.view.onLoadFile(this.file);
+      return;
+    }
     const menu = new Menu();
     menu.addItem((i) => i.setTitle(this.view.badge.getAttr('aria-label') || 'На диске').setDisabled(true));
+    if (report) {
+      menu.addItem((i) => i.setTitle(report.label).setIcon('activity').setDisabled(true));
+      const url = report.url;
+      if (url)
+        menu.addItem((i) =>
+          i
+            .setTitle('Открыть ссылку из файла · ' + new URL(url).host)
+            .setIcon('external-link')
+            .onClick(async () => {
+              if (!this.active) return;
+              const latest = await this.files.agent.report(this.files.base, absolute, this.doc.canvasId);
+              if (this.active && latest?.url === url) window.open(url, '_blank', 'noopener,noreferrer');
+              else new Notice('Состояние папки изменилось. Откройте меню заново.');
+            }),
+        );
+      menu.addSeparator();
+    } else if (managed) {
+      menu.addItem((i) => i.setTitle('Состояние службы недоступно').setIcon('activity').setDisabled(true));
+      menu.addSeparator();
+    }
     this.menu(menu);
     menu.showAtMouseEvent(e);
   }

@@ -1,10 +1,11 @@
 import { lstatSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 interface PathOptions {
   forCreate?: boolean;
   configDir?: string;
   syncDir?: string;
+  agentRoots?: ReadonlySet<string>;
   localOnly?: boolean;
 }
 
@@ -28,6 +29,18 @@ function within(parts: string[], dir: string) {
   return segments(dir).every((part, index) => fold(part) === parts[index]);
 }
 
+export function inside(root: string, absolute: string) {
+  const path = relative(root, absolute);
+  return !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
+}
+
+function markedAncestor(directory: string) {
+  for (let current = directory; ; current = dirname(current)) {
+    if (lstatSync(join(current, '.qspace'), { throwIfNoEntry: false })) return true;
+    if (dirname(current) === current) return false;
+  }
+}
+
 /**
  * Desktop only. Validate again for each Vault call, including inside process().
  * This protects an ordinary nested vault, not a mount or an OS-level file lock.
@@ -39,11 +52,13 @@ export function checkVaultPath(root: string, path: string, options: PathOptions 
   if (names.some((part) => part.startsWith('.')) ||
     within(names, options.configDir ?? '.obsidian')) deny();
 
-  let managed = names[0] === 'qspace' || within(names, options.syncDir ?? 'qspace');
   let absolute = realpathSync.native(root);
+  const target = join(absolute, ...parts);
+  let managed = names[0] === 'qspace' || within(names, options.syncDir ?? 'qspace') ||
+    [...(options.agentRoots ?? [])].some((dir) => inside(dir, target)) || markedAncestor(absolute);
   for (const [index, part] of parts.entries()) {
     // A renamed service root stays protected even when the service is offline.
-    if (!managed && lstatSync(join(absolute, '.qspace'), { throwIfNoEntry: false })) managed = true;
+    if (index > 0 && !managed && lstatSync(join(absolute, '.qspace'), { throwIfNoEntry: false })) managed = true;
     if (managed && (options.localOnly || options.forCreate)) deny();
     absolute = join(absolute, part);
     const stat = lstatSync(absolute, { throwIfNoEntry: false });

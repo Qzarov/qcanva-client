@@ -238,3 +238,11 @@ describe('qspace-doc ZIP v1', () => {
     }
   });
 });
+
+it('keeps a web destination only on a bound original, never on its detached copy', () => {
+  for (const input of [archive(), json({ ...base, qspace_id: id })]) {
+    const doc = decode(input);
+    expect(doc.canvasId).toBe(id);
+    expect(decode(bytes(detach(doc))).canvasId).toBeUndefined();
+  }
+});
