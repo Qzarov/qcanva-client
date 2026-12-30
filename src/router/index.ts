@@ -1,3 +1,4 @@
+import { isJsonCanvasPreviewEnabled } from '../navigation/jsonCanvasFlag';
 import { defineAsyncComponent, defineComponent, h } from 'vue';
 import { landingsEnabled } from '../landing/intent';
 import { callbackPath, captureCallback } from '../utils/telegramAuth';
@@ -230,12 +231,12 @@ const router = createRouter({
     // Old addresses, kept working: the MCP guide and the back's login-token
     // notice link to /mcp.
     { path: '/html-settings', redirect: { name: 'settings', query: { section: 'html' } } },
-    {
+    ...(isJsonCanvasPreviewEnabled() ? [{
       path: '/preview/canvas/:id',
       name: 'canvas-file',
       component: () => import('../views/DriveCanvasFileView.vue'),
       meta: { requiresAuth: true },
-    },
+    }] : []),
     {
       path: '/docs/file/:key',
       name: 'markdown-file',

@@ -2,7 +2,7 @@ import { computed, ref, watch, type ComputedRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { isPhotosEnabled } from '../api/photos';
 import type { DriveBreadcrumb, DriveItem } from '../api/drive';
-import { isJsonCanvasFile, isMarkdownFile } from '../dashboard/thumb-kinds';
+import { canPreviewJsonCanvas, isMarkdownFile } from '../dashboard/thumb-kinds';
 import { buildResourceRoute } from '../navigation/resourceUrls';
 
 export type DriveTab = 'files' | 'photos';
@@ -49,7 +49,7 @@ export function useDriveNavigation(options: {
       case 'sheet':
       case 'wishlist': router.push(`/templates/${item.id}`); break;
       case 'file':
-        if (isJsonCanvasFile(item)) {
+        if (canPreviewJsonCanvas(item)) {
           const target = buildResourceRoute('canvas-file', item.id, { from: route.fullPath });
           if (target) await router.push(target);
           break;

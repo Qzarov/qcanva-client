@@ -1,3 +1,4 @@
+import { isJsonCanvasPreviewEnabled } from './jsonCanvasFlag';
 import { getPublicOrigin } from '../api/public-origin';
 import type { ShareTargetType } from '../api/shares';
 import type { DashboardSection } from '../dashboard/navigation';
@@ -119,7 +120,7 @@ export function buildResourcePath(kind: ResourceUrlKind | string, idOrSlug: stri
     case 'wishlist':
       return `/templates/${encoded}`;
     case 'canvas-file':
-      return `/preview/canvas/${encoded}`;
+      return isJsonCanvasPreviewEnabled() ? `/preview/canvas/${encoded}` : '';
     case 'markdown-file':
       return `/docs/file/${encoded}`;
     default:

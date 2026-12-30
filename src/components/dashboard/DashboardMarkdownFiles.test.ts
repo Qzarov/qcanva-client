@@ -88,6 +88,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it('DashboardFolderFiles displays .md with document icon, emits open-markdown on click, and downloads from actions menu', async () => {
@@ -151,7 +152,8 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     expect(wrapper.find('[data-folder-file="f-md-1"]').exists()).toBe(true);
   });
 
-  it('opens JSON Canvas in place, still offering the original download action', async () => {
+  it.each([undefined, '1'])('keeps JSON Canvas downloads and gates preview (%s)', async flag => {
+    vi.stubEnv('VITE_JSON_CANVAS_PREVIEW_ENABLED', flag);
     const file: DriveItem = {
       kind: 'file', id: 'local-canvas', name: 'Route.CANVAS', mime: 'application/json',
       sizeBytes: 200, ownerId: 'user', folderId: 'folder-1',
@@ -163,10 +165,15 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     const card = wrapper.get('[data-folder-file="local-canvas"]');
     await card.trigger('dblclick');
     const { downloadDriveFile } = await import('../../api/drive');
-    expect(downloadDriveFile).not.toHaveBeenCalled();
-    expect(wrapper.emitted('open-canvas-file')?.[0]).toEqual([file]);
-    await card.get('[data-folder-file-menu="local-canvas"]').trigger('click');
-    await card.get('[data-action="download"]').trigger('click');
+    if (flag === '1') {
+      expect(downloadDriveFile).not.toHaveBeenCalled();
+      expect(wrapper.emitted('open-canvas-file')?.[0]).toEqual([file]);
+      await card.get('[data-folder-file-menu="local-canvas"]').trigger('click');
+      await card.get('[data-action="download"]').trigger('click');
+    } else {
+      expect(wrapper.emitted('open-canvas-file')).toBeUndefined();
+      expect(card.find('[data-action="open"]').exists()).toBe(false);
+    }
     expect(downloadDriveFile).toHaveBeenCalledWith(file.id, file.name);
     wrapper.unmount();
   });

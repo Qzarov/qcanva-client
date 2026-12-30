@@ -1,3 +1,4 @@
+import { isJsonCanvasPreviewEnabled } from '../navigation/jsonCanvasFlag';
 import type { RouteLocationNormalized } from 'vue-router';
 import type { DashboardSection } from '../dashboard/navigation';
 
@@ -27,7 +28,6 @@ const RESOURCE_ROUTE_NAMES = new Set([
   'canvas',
   'text-document',
   'markdown-file',
-  'canvas-file',
   'html-document',
   'interactive-template',
   'board-template',
@@ -35,7 +35,6 @@ const RESOURCE_ROUTE_NAMES = new Set([
 
 const RESOURCE_PATH_PREFIXES = [
   '/canvas/',
-  '/preview/canvas/',
   '/docs/',
   '/edit/html/',
   '/templates/',
@@ -184,6 +183,7 @@ export function isResourceEditorRoute(
   if (!to) return false;
   if (typeof to.name === 'string' && RESOURCE_ROUTE_NAMES.has(to.name)) return true;
   const path = typeof to.path === 'string' ? to.path : '';
+  if (to.name === 'canvas-file' || path.startsWith('/preview/canvas/')) return isJsonCanvasPreviewEnabled();
   return RESOURCE_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
 

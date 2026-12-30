@@ -18,7 +18,7 @@
     :data-select-key="selectable ? 'drive-file:' + file.id : undefined"
     :data-selected="selectedKeys?.includes('drive-file:' + file.id) || undefined"
     v-file-info="hoverInfoOf(file)"
-    :aria-label="`${isJsonCanvasFile(file) ? t('linkOpen') : isMarkdown(file) ? t('openDocument') : t('folderFileDownload')}: ${file.name}`"
+    :aria-label="`${canPreviewJsonCanvas(file) ? t('linkOpen') : isMarkdown(file) ? t('openDocument') : t('folderFileDownload')}: ${file.name}`"
     @click="onCardClick($event, file)"
     @dblclick.stop="onCardDblClick($event, file)"
     @keydown.enter.prevent="onCardEnter($event, file)"
@@ -78,9 +78,9 @@
     >⋯</button>
     <Transition name="card-menu-pop">
       <div v-if="menuId === file.id && !isMultiSelected" class="card-menu" :data-folder-file-actions="file.id" @click.stop>
-        <button v-if="isMarkdown(file) || isJsonCanvasFile(file)" type="button" class="card-menu-item folder-file-menu-item" data-action="open" @click.stop="openFromMenu(file)">
+        <button v-if="isMarkdown(file) || canPreviewJsonCanvas(file)" type="button" class="card-menu-item folder-file-menu-item" data-action="open" @click.stop="openFromMenu(file)">
           <Eye :size="15" aria-hidden="true" />
-          <span>{{ isJsonCanvasFile(file) ? t('linkOpen') : t('openDocument') }}</span>
+          <span>{{ canPreviewJsonCanvas(file) ? t('linkOpen') : t('openDocument') }}</span>
         </button>
         <button type="button" class="card-menu-item folder-file-menu-item" data-action="download" @click.stop="downloadFromMenu(file)">
           <Download :size="15" aria-hidden="true" />
@@ -109,7 +109,7 @@ import {
   type DriveThumbLink,
 } from '../../api/drive';
 import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
-import { displayFileName, isJsonCanvasFile, isMarkdownFile, isPictureFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
+import { displayFileName, canPreviewJsonCanvas, isMarkdownFile, isPictureFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
 import { alertDialog } from '../../composables/appDialog';
 import { vFileInfo } from '../../directives/fileInfo';
 import FileTypeIcon from './FileTypeIcon.vue';
@@ -504,7 +504,7 @@ function onManageClick(event: MouseEvent, file: DriveItem) {
     menuId.value = null;
     return;
   }
-  if (!isTouchInteraction(event) && (isMarkdown(file) || isJsonCanvasFile(file))) {
+  if (!isTouchInteraction(event) && (isMarkdown(file) || canPreviewJsonCanvas(file))) {
     menuId.value = menuId.value === file.id ? null : file.id;
   } else {
     menuId.value = null;
@@ -541,7 +541,7 @@ watch(() => props.refreshKey, () => { void load(props.folderId); });
 /** View supported files in place. The download action always keeps the original bytes. */
 function open(file: DriveItem) {
   menuId.value = null;
-  if (isJsonCanvasFile(file)) emit('open-canvas-file', file);
+  if (canPreviewJsonCanvas(file)) emit('open-canvas-file', file);
   else if (isImage(file) || isVideo(file)) emit('open-image', file);
   else if (isMarkdown(file)) emit('open-markdown', file);
   else void download(file, true);

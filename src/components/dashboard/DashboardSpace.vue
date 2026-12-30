@@ -539,7 +539,7 @@ import { matchesSelectedTags } from '../../dashboard/resource-filters';
 import { normalizeTagKey } from '../../dashboard/search-facets';
 import { canTakeOutOfSpace, partitionDeletableSpaceItems, partitionMovableSpaceItems, removableSpaceItems } from '../../dashboard/space-selection';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
-import { displayFileName, hasCardPicture, isJsonCanvasFile, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
+import { displayFileName, hasCardPicture, canPreviewJsonCanvas, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import { downloadMarkdownBlob, fetchMarkdownTextFromUrl } from '../../documents/markdown-viewer';
 import type { MarkdownViewerItem } from '../../composables/useMarkdownFileSource';
 import PrioritySortBar from '../explorer/PrioritySortBar.vue';
@@ -2842,7 +2842,7 @@ async function open(item: SpaceFeedItem) {
     emit('open', item.kind, item.id);
     return;
   }
-  if (item.origin === 'qspace' && item.id && isJsonCanvasFile(item)) {
+  if (item.origin === 'qspace' && item.id && canPreviewJsonCanvas(item)) {
     emit('open-canvas-file', { id: item.id, name: item.name });
     return;
   }

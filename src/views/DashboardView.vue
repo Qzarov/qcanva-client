@@ -1738,7 +1738,7 @@ import { useSegmentThumb } from '../composables/useSegmentThumb';
 import { writeRecentViewMode, type RecentViewMode } from '../dashboard/recent-view';
 import { descendantFolderIds, folderIdByResourceKey, folderPaths, isFolderWritable } from '../dashboard/folder-paths';
 import { childFolderCounts, folderLatestChange } from '../dashboard/folder-stats';
-import { displayFileName, editableFileName, isJsonCanvasFile, isMarkdownFile, isPictureFile, isVideoFile, resolveRenamedFileName } from '../dashboard/thumb-kinds';
+import { displayFileName, editableFileName, canPreviewJsonCanvas, isMarkdownFile, isPictureFile, isVideoFile, resolveRenamedFileName } from '../dashboard/thumb-kinds';
 import { formatRelativeDate } from '../dashboard/relative-date';
 import { computeVisibleTagFitCount } from '../dashboard/tag-fit';
 import { useDashboardFeedScrollSpy, type FeedSection } from '../composables/useDashboardFeedScrollSpy';
@@ -2119,13 +2119,14 @@ export default defineComponent({
     const tagColors = TAG_COLORS;
     const currentUser = computed(() => getCurrentUser());
     const { fileAccent, recordFileOpen } = provideFileFrequency(() => currentUser.value?.id);
-    const openCanvasFile = (file: { id: string }) => {
+    const openCanvasFile = (file: { id: string; name: string }) => {
+      if (!canPreviewJsonCanvas(file)) return;
       mobileSidebarOpen.value = false;
       recordFileOpen('drive-file', file.id);
       void router.push(buildResourcePath('canvas-file', file.id));
     };
     const openFileByDownload = async (id: string, name?: string) => {
-      if (name && isJsonCanvasFile({ name })) return openCanvasFile({ id });
+      if (name && canPreviewJsonCanvas({ name })) return openCanvasFile({ id, name });
       await downloadDriveFile(id, name);
       recordFileOpen('drive-file', id);
     };
@@ -5510,6 +5511,7 @@ export default defineComponent({
       else if (kind === 'html-document') openHtmlDocument(id);
       else openInteractiveTemplate(id);
     };
+    let addressRevision = 0;
     /**
      * A link into the dashboard: `?section=trash` opens the trash and
      * `?folder=<id>` a folder - the old Q Space pages (/drive/trash,
@@ -5521,6 +5523,7 @@ export default defineComponent({
       const section = typeof query.section === 'string' ? query.section : '';
       // Public is a persistent, bookmarkable page when enabled. Other section links are one-shot.
       if (publicPageEnabled && showPublicSection.value && section === 'public') {
+        addressRevision++;
         if (activeSection.value.kind !== 'public') selectDashboardSection({ kind: 'public' }, { skipUrlSync: true });
         return true;
       }
@@ -5550,6 +5553,7 @@ export default defineComponent({
         return false;
       }
 
+      const revision = ++addressRevision;
       const openDeepLinkedPhoto = (fileId: string, initialItem?: Partial<DriveItem>) => {
         const placeholder = driveViewerItem({
           id: fileId,
@@ -5684,7 +5688,19 @@ export default defineComponent({
         syncingFromRoute = false;
       }
 
+      const entryPath = currentRoutePath();
+      const cleanupPath = parseExplorerPath(entryPath) ? explorerPathOf(activeSection.value) : null;
       if (file && !photo) {
+        // Consuming ?file removes it immediately. Allow that replace, but never let a
+        // late response for this link open a preview over a newer address.
+        const stalePreview = (item: { name: string }) => {
+          if (!canPreviewJsonCanvas(item)) return false;
+          const path = currentRoutePath();
+          const requested = router.currentRoute?.value?.query?.file;
+          return dashboardUnmounted || revision !== addressRevision
+            || (path !== entryPath && (!cleanupPath || path !== normalizePathname(cleanupPath)))
+            || (requested !== undefined && requested !== file);
+        };
         const dispatchDeepLinkedFile = (item: DriveItem, fromFolderList = false) => {
           if (isDriveMedia(item)) {
             if (fromFolderList) openDriveImage(item);
@@ -5703,6 +5719,7 @@ export default defineComponent({
             try {
               const meta = await driveApi.getFileMeta(file);
               if (meta?.id && meta?.name) {
+                if (stalePreview(meta)) return;
                 const metaItem: DriveItem = {
                   kind: isPictureFile({ name: meta.name, mime: meta.mime })
                     ? 'photo'
@@ -5740,6 +5757,7 @@ export default defineComponent({
             const res = await driveApi.getFolderItems(folderKey, { slice: 'all', limit: 200 });
             const found = res.items.find((it) => it.kind !== 'folder' && it.id === file);
             if (found) {
+              if (stalePreview(found)) return;
               dispatchDeepLinkedFile(found, true);
               return;
             }
@@ -5784,10 +5802,9 @@ export default defineComponent({
         path: _path,
         ...rest
       } = query;
-      if (parseExplorerPath(currentRoutePath())) {
-        const targetPath = explorerPathOf(activeSection.value);
-        lastSyncedRoutePath = normalizePathname(targetPath);
-        void router.replace({ path: targetPath, query: rest });
+      if (cleanupPath) {
+        lastSyncedRoutePath = normalizePathname(cleanupPath);
+        void router.replace({ path: cleanupPath, query: rest });
       } else {
         void router.replace({ query: rest });
       }
@@ -8030,7 +8047,7 @@ export default defineComponent({
         try {
           const resolved = typeof resolveDrivePath === 'function' ? await resolveDrivePath(normalized) : null;
           if (resolved?.found && resolved.targetKind === 'file' && resolved.fileId
-              && !resolved.ambiguousCandidates?.length && isJsonCanvasFile({ name: parsed.segments.at(-1)! })) {
+              && !resolved.ambiguousCandidates?.length && canPreviewJsonCanvas({ name: parsed.segments.at(-1)! })) {
             if (currentRoutePath() === normalized) {
               pendingHierarchicalPath = null;
               void router.replace(buildResourcePath('canvas-file', resolved.fileId));

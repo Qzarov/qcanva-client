@@ -27,6 +27,7 @@ function mountView() {
 }
 enableAutoUnmount(afterEach);
 beforeEach(() => {
+  vi.stubEnv('VITE_JSON_CANVAS_PREVIEW_ENABLED', '1');
   route.params.id = 'file';
   useI18n().setLocale('ru');
   vi.clearAllMocks();
@@ -35,9 +36,21 @@ beforeEach(() => {
   vi.stubGlobal('fetch', mockFetch);
   mockFetch.mockResolvedValue(new Response(JSON.stringify({ nodes: [node] })));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe('Drive .canvas viewer', () => {
+  it('does not contact Drive when the preview is disabled', async () => {
+    vi.stubEnv('VITE_JSON_CANVAS_PREVIEW_ENABLED', undefined);
+    const wrapper = mountView();
+    await flushPromises();
+    expect(driveApi.getFileMeta).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(wrapper.find('.canvas-viewport').exists()).toBe(false);
+  });
+
   it('mounts the native camera only, without editing, embeds, import or writing', async () => {
     const wrapper = mountView();
     await flushPromises();

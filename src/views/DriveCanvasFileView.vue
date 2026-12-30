@@ -27,6 +27,7 @@
 </template>
 
 <script setup lang="ts">
+import { isJsonCanvasPreviewEnabled } from '../navigation/jsonCanvasFlag';
 import '../styles/canvas-header.css';
 import { ref, shallowRef, computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -40,7 +41,7 @@ import { useResourceBackTarget } from '../composables/useResourceBackTarget';
 import { useI18n } from '../composables/useI18n';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useToast } from '../composables/useToast';
-import { isJsonCanvasFile } from '../dashboard/thumb-kinds';
+import { canPreviewJsonCanvas } from '../dashboard/thumb-kinds';
 import type { CanvasFileHost } from '../canvas/fileHost';
 import { parseCanvasPreview, canvasPreviewMarkdown } from '../canvas/jsonCanvasPreview';
 
@@ -73,9 +74,9 @@ watch(() => route.params.id, async (id, _, onCleanup) => {
   loading.value = true;
   oversize.value = false;
   try {
-    if (typeof id !== 'string' || !id) return;
+    if (!isJsonCanvasPreviewEnabled() || typeof id !== 'string' || !id) return;
     const meta = await driveApi.getFileMeta(id);
-    if (signal.aborted || meta.id !== id || meta.deletedAt || !isJsonCanvasFile(meta)) return;
+    if (signal.aborted || meta.id !== id || meta.deletedAt || !canPreviewJsonCanvas(meta)) return;
     file.value = { id, name: meta.name };
     if (meta.sizeBytes > CANVAS_PREVIEW_LIMIT) throw new RangeError();
     const raw = await readCanvasFile(id, signal);
