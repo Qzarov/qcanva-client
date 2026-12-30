@@ -1023,6 +1023,7 @@
       </section>
 
       <DashboardShared
+        :key="accessRevision"
         v-if="isLoggedIn && showSharedMountsFeed"
         :query="searchQuery"
         :selected-keys="selectedKeys"
@@ -1288,6 +1289,7 @@
     </main>
       <FloatingMultiselectBar
         v-if="isLoggedIn && activeSection.kind !== 'gallery'"
+        :access-item="selectedAccessItem"
         :open="selectionDockOpen"
         :count="selectedKeys.length"
         :detail="selectedSize > 0 ? formatFileSize(selectedSize) : ''"
@@ -1381,6 +1383,7 @@
       v-if="unifiedShare"
       :open="Boolean(unifiedShare)"
       :target-type="unifiedShare.targetType"
+      :show-access="unifiedShare.showAccess"
       :target-id="unifiedShare.targetId"
       :path="unifiedShare.path"
       :is-dir="unifiedShare.isDir"
@@ -1447,6 +1450,7 @@
       v-if="propertiesFile"
       :file-id="propertiesFile.id"
       :file-name="propertiesFile.name"
+      :object-kind="propertiesFile.objectKind"
       :drive-path="resolveDriveFilePath(propertiesFile.id, propertiesFile.name)"
       @close="propertiesFile = null"
     />
@@ -1528,12 +1532,12 @@
 <script lang="ts">
 import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
 import { ChevronDown, ChevronUp, Crown, File as FileIcon, Folder, FolderTree, LayoutGrid, List, MoreHorizontal, Plus, Rows3, SlidersHorizontal, UsersRound } from '@lucide/vue';
-import { defineAsyncComponent, defineComponent, markRaw, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type PropType, type Ref } from 'vue';
+import { defineComponent, markRaw, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type PropType, type Ref } from 'vue';
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
 import { currentUploadConflictDialog, resolveUploadConflicts } from '../composables/uploadConflictDialog';
 import { selectAll, selectRange, selectionKey, toggleSelection } from '../dashboard/selection';
 import { buildZip, canvasFileContent, safeFileName, saveBlob, splitFileName, uniqueFileName, type ArchiveFile } from '../dashboard/archive';
-import { DEFAULT_TAG_COLOR, genTagId, normalizeCanvas, normalizeHtmlDocument, normalizeInteractiveTemplate, normalizeResourceFolder, normalizeTextDocument } from '../dashboard/resource-normalizers';
+import { ownedFolderSnapshot, DEFAULT_TAG_COLOR, genTagId, normalizeCanvas, normalizeHtmlDocument, normalizeInteractiveTemplate, normalizeResourceFolder, normalizeTextDocument } from '../dashboard/resource-normalizers';
 import { hubRefusalMessage } from '../api/hub-errors';
 import { spaceAddPartialText, spaceAddReason, spaceCreatedEmptyText } from '../composables/spaceAdd';
 import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withInlineParam, type DriveItem } from '../api/drive';
@@ -1620,8 +1624,10 @@ import { morphView } from '../composables/useViewMorph';
 import { joinFacts, objectsCount, shortDate } from '../dashboard/tile-meta';
 import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
 import type { ShareStateDto, ShareTargetType } from '../api/shares';
+import { accessTarget } from '../sharing/accessContext';
 import WishlistShareModal from '../components/wishlist/WishlistShareModal.vue';
-const DriveFileProperties = defineAsyncComponent(() => import('../components/DriveFileProperties.vue'));
+// Register the sheet in the same tick as menu dismissal so mobile Back stays on this overlay.
+import DriveFileProperties from '../components/DriveFileProperties.vue';
 import DashboardSortMenu from '../components/dashboard/DashboardSortMenu.vue';
 import DrivePhotos, { type GalleryFocusTransfer, type GalleryMoveRequest, type GalleryUploadDropTarget } from '../components/photos/DrivePhotos.vue';
 import GalleryUploadFolderPicker, { type GalleryUploadDestination } from '../components/photos/GalleryUploadFolderPicker.vue';
@@ -1701,8 +1707,8 @@ import {
   partitionMovableSpaceItems,
   toFolderResourceType,
 } from '../dashboard/space-selection';
-import { useSpaces } from '../composables/useSpaces';
-import { onIncomingMutated } from '../notifications/useNotifications';
+import { resetSpaces, useSpaces } from '../composables/useSpaces';
+import { onAccessChanged, onIncomingMutated } from '../notifications/useNotifications';
 import {
   downloadYandexLink,
   fetchYandexContent,
@@ -2125,7 +2131,7 @@ export default defineComponent({
     const isOwnedResource = (item: { ownerId?: string }) =>
       !item.ownerId || item.ownerId === currentUser.value?.id;
 
-    const dashboardCacheKey = () => `qcanva:dashboard:v1:${currentUser.value?.id || currentUser.value?.email || 'public'}`;
+    const dashboardCacheKey = (version = 3) => `qcanva:dashboard:v${version}:${currentUser.value?.id || currentUser.value?.email || 'public'}`;
     const lastFolderKey = () => `qcanva:dashboard:folder:v1:${currentUser.value?.id || currentUser.value?.email || 'public'}`;
 
     const readLastFolderId = () => {
@@ -2162,13 +2168,16 @@ export default defineComponent({
     const tagMeasureMoreEl = ref<HTMLElement | null>(null);
     const tagMeasureClearEl = ref<HTMLElement | null>(null);
     const mobileVisibleTagCount = ref(0);
+    const accessRevision = ref(0);
     const loadRecentResources = async () => {
+      const revision = accessRevision.value;
       if (!isLoggedIn) {
         recentResourceHistory.value = [];
         return;
       }
       try {
         const rows = await recentResourcesApi.list(RECENT_RESOURCES_LIMIT);
+        if (revision !== accessRevision.value) return;
         recentResourceHistory.value = rows.map((row) => ({
           id: row.resourceId,
           routeId: row.resourceId,
@@ -2187,22 +2196,26 @@ export default defineComponent({
     const dashboardCacheAvailable = () => typeof window !== 'undefined' && import.meta.env.MODE !== 'test' && Capacitor.isNativePlatform();
     const writeDashboardCache = () => {
       if (!dashboardCacheAvailable()) return;
+      // A snapshot can outlive an invitation. Restore shared data only from a fresh response.
+      const userId = currentUser.value?.id;
+      if (!userId) return;
+      const mine = (item: { ownerId?: string }) => item.ownerId === userId;
       const state: DashboardCacheState = {
-        own: own.value,
-        shared: shared.value,
-        publicCanvases: publicCanvases.value,
-        publicHtmlDocuments: publicHtmlDocuments.value,
-        publicTextDocuments: publicTextDocuments.value,
-        sharedHtmlDocuments: sharedHtmlDocuments.value,
-        sharedTextDocuments: sharedTextDocuments.value,
-        ownResourceFolders: ownResourceFolders.value,
-        sharedResourceFolders: sharedResourceFolders.value,
-        unfiledCanvases: unfiledCanvases.value,
-        unfiledHtmlDocuments: unfiledHtmlDocuments.value,
-        unfiledTextDocuments: unfiledTextDocuments.value,
-        yandexTextDocuments: yandexTextDocuments.value,
-        sharedResourceTags: sharedResourceTags.value,
-        incomingRequests: incomingRequests.value,
+        own: own.value.filter(mine),
+        shared: [],
+        publicCanvases: [],
+        publicHtmlDocuments: [],
+        publicTextDocuments: [],
+        sharedHtmlDocuments: [],
+        sharedTextDocuments: [],
+        ownResourceFolders: ownedFolderSnapshot(ownResourceFolders.value, userId),
+        sharedResourceFolders: [],
+        unfiledCanvases: unfiledCanvases.value.filter(mine),
+        unfiledHtmlDocuments: unfiledHtmlDocuments.value.filter(mine),
+        unfiledTextDocuments: unfiledTextDocuments.value.filter(mine),
+        yandexTextDocuments: yandexTextDocuments.value.filter(mine),
+        sharedResourceTags: [],
+        incomingRequests: [],
       };
       try {
         sessionStorage.setItem(dashboardCacheKey(), JSON.stringify({ savedAt: Date.now(), state } satisfies DashboardCache));
@@ -2213,25 +2226,17 @@ export default defineComponent({
     const restoreDashboardCache = () => {
       if (!dashboardCacheAvailable()) return { found: false, fresh: false };
       try {
+        for (const previous of [1, 2]) sessionStorage.removeItem(dashboardCacheKey(previous));
         const raw = sessionStorage.getItem(dashboardCacheKey());
         if (!raw) return { found: false, fresh: false };
         const cached = JSON.parse(raw) as DashboardCache;
         if (!cached?.state || typeof cached.savedAt !== 'number') return { found: false, fresh: false };
         own.value = cached.state.own || [];
-        shared.value = cached.state.shared || [];
-        publicCanvases.value = cached.state.publicCanvases || [];
-        publicHtmlDocuments.value = cached.state.publicHtmlDocuments || [];
-        publicTextDocuments.value = cached.state.publicTextDocuments || [];
-        sharedHtmlDocuments.value = cached.state.sharedHtmlDocuments || [];
-        sharedTextDocuments.value = cached.state.sharedTextDocuments || [];
-        ownResourceFolders.value = cached.state.ownResourceFolders || [];
-        sharedResourceFolders.value = cached.state.sharedResourceFolders || [];
+        ownResourceFolders.value = ownedFolderSnapshot(cached.state.ownResourceFolders ?? [], currentUser.value?.id);
         unfiledCanvases.value = cached.state.unfiledCanvases || [];
         unfiledHtmlDocuments.value = cached.state.unfiledHtmlDocuments || [];
         unfiledTextDocuments.value = cached.state.unfiledTextDocuments || [];
         yandexTextDocuments.value = cached.state.yandexTextDocuments || [];
-        sharedResourceTags.value = cached.state.sharedResourceTags || [];
-        incomingRequests.value = cached.state.incomingRequests || [];
         loading.value = false;
         return { found: true, fresh: Date.now() - cached.savedAt < DASHBOARD_CACHE_TTL_MS };
       } catch {
@@ -3204,12 +3209,15 @@ export default defineComponent({
       pendingAction.value === action ? 'Saving...' : idleLabel;
 
     const load = async ({ showLoading = !own.value.length && !publicCanvases.value.length && !ownResourceFolders.value.length } = {}) => {
+      const revision = accessRevision.value;
       if (showLoading) loading.value = true;
       isRefreshing.value = true;
       try {
         const res = await canvas.list();
+        if (revision !== accessRevision.value) return;
         if (isLoggedIn) {
           const folders = await resourceFolders.list();
+          if (revision !== accessRevision.value) return;
           ownResourceFolders.value = folders.own.map(normalizeResourceFolder);
           sharedResourceFolders.value = folders.shared.map(normalizeResourceFolder);
           refreshFolderFileCounts();
@@ -3224,6 +3232,7 @@ export default defineComponent({
             ),
           );
           const legacyState = await htmlDocuments.list();
+          if (revision !== accessRevision.value) return;
           allHtmlDocumentsRaw.value = (legacyState.documents || []).map((document: any) => normalizeHtmlDocument(document));
           unfiledHtmlDocuments.value = allHtmlDocumentsRaw.value
             .filter((document) => document.ownerId === currentUser.value?.id)
@@ -3233,6 +3242,7 @@ export default defineComponent({
             .filter((document) => document.visibility !== 'public')
             .filter((document) => !folderDocumentIds.has(document.id));
           const textState = await textDocuments.list();
+          if (revision !== accessRevision.value) return;
           allTextDocumentsRaw.value = (textState.documents || []).map((document: any) => normalizeTextDocument(document));
           unfiledTextDocuments.value = allTextDocumentsRaw.value
             .filter((document) => document.ownerId === currentUser.value?.id)
@@ -3244,6 +3254,7 @@ export default defineComponent({
             .filter((document) => document.visibility !== 'public')
             .filter((document) => !folderTextDocumentIds.has(document.id));
           const templateState = await interactiveTemplates.list();
+          if (revision !== accessRevision.value) return;
           const templates = [...(templateState.templates || []), ...(templateState.own || []), ...(templateState.shared || [])];
           interactiveTemplateItems.value = [...new Map(templates.map((item) => [item.id, item])).values()];
         }
@@ -3260,12 +3271,18 @@ export default defineComponent({
         shared.value = res.shared.map((c: any) => normalizeCanvas(c, false));
         publicCanvases.value = (res.public || []).map((c: any) => normalizeCanvas(c, false));
         const publicDocuments = await htmlDocuments.publicList();
+        if (revision !== accessRevision.value) return;
         publicHtmlDocuments.value = (publicDocuments.documents || []).map((document: any) => normalizeHtmlDocument(document));
         const publicDocs = await textDocuments.publicList();
+        if (revision !== accessRevision.value) return;
         publicTextDocuments.value = (publicDocs.documents || []).map((document: any) => normalizeTextDocument(document));
-        incomingRequests.value = isLoggedIn ? await accessRequests.incoming() : [];
+        const incoming = isLoggedIn ? await accessRequests.incoming() : [];
+        if (revision !== accessRevision.value) return;
+        incomingRequests.value = incoming;
         if (isLoggedIn) {
-          sharedResourceTags.value = (await tags.list()).tags.map(({ name, color }) => ({ name, color }));
+          const tagList = await tags.list();
+          if (revision !== accessRevision.value) return;
+          sharedResourceTags.value = tagList.tags.map(({ name, color }) => ({ name, color }));
           void refreshAlbumMemberships();
         }
         const availableFolders = new Set(ownResourceFolders.value.map((folder) => folder.id));
@@ -3277,15 +3294,19 @@ export default defineComponent({
         foldersLoaded = true;
         const waiting = takePendingPath();
         if (waiting) await applyHierarchicalRoute(waiting, { allowHubLookup: true, foldersAreFresh: true });
+        if (revision !== accessRevision.value) return;
         restoreSelectedFolder();
         writeDashboardCache();
         dashboardLoadFailed.value = false;
       } catch (error) {
+        if (revision !== accessRevision.value) return;
         dashboardLoadFailed.value = true;
         if (showLoading) setFeedback('error', error instanceof Error ? error.message : 'Failed to load dashboard');
       } finally {
-        if (showLoading) loading.value = false;
-        isRefreshing.value = false;
+        if (revision === accessRevision.value) {
+          if (showLoading) loading.value = false;
+          isRefreshing.value = false;
+        }
       }
     };
 
@@ -4655,7 +4676,7 @@ export default defineComponent({
       if (!card) return;
       const onBox = Boolean(target?.closest('[data-select-box]'));
       // The card's own menu, pin, share button, and rename field keep working.
-      if (!onBox && target?.closest('.card-manage, .card-menu, .card-pin, .card-title-input')) return;
+      if (!onBox && target?.closest('.card-manage, .card-menu, .card-pin, .card-title-input, [data-access-entry]')) return;
       const key = card.dataset.selectKey!;
       if (isTouchInteraction(event) && !onBox && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
         if (selectedKeys.value.length === 0) {
@@ -7000,8 +7021,10 @@ export default defineComponent({
       });
     };
     const refreshFoldersQuietly = async () => {
+      const revision = accessRevision.value;
       try {
         const folders = await resourceFolders.list();
+        if (revision !== accessRevision.value) return;
         ownResourceFolders.value = folders.own.map(normalizeResourceFolder);
         sharedResourceFolders.value = folders.shared.map(normalizeResourceFolder);
       } catch {
@@ -8826,7 +8849,9 @@ export default defineComponent({
         return;
       }
       try {
-        albumMemberships.value = await spacesApi.memberships();
+        const revision = accessRevision.value;
+        const result = await spacesApi.memberships();
+        if (revision === accessRevision.value) albumMemberships.value = result;
       } catch {
         // Keep last known memberships on transient error
       }
@@ -8990,6 +9015,7 @@ export default defineComponent({
       isDir?: boolean;
       title?: string;
       tempBundleId?: string;
+      showAccess?: boolean;
       autoSyncBadge?: boolean;
       startWith?: 'link' | 'people';
     };
@@ -9021,6 +9047,18 @@ export default defineComponent({
     const unifiedShare = ref<UnifiedShareTarget | null>(null);
 
     const openUnifiedShare = (target: UnifiedShareTarget) => {
+      const id = target.targetId;
+      if (id && !target.tempBundleId && target.targetType !== 'yandex_ref') {
+        const known = target.targetType === 'space' ? allSpaces.value.find(space => space.id === id)
+          : target.targetType === 'folder' ? allResourceFolders.value.find(folder => folder.id === id)
+          : target.targetType === 'file' ? driveFilesByKey.value.get(`drive-file:${id}`)
+          : dashboardItemsByKey.value.get(`${target.targetType}:${id}`);
+        const ownerId = known?.ownerId;
+        const role = known && 'role' in known ? known.role : undefined;
+        if ((ownerId && ownerId !== currentUser.value?.id) || (role && role !== 'owner')) {
+          target = { ...target, showAccess: true };
+        }
+      }
       unifiedShare.value = target;
     };
 
@@ -9098,8 +9136,53 @@ export default defineComponent({
       }
     };
 
-    // An invitation answered or access taken away, here or in another tab: the lists of Spaces follow.
+    // The event names no particular path. Drop stale slices before the first await,
+    // then ask the hub again so access through another valid path survives.
+    onBeforeUnmount(onAccessChanged(() => {
+      accessRevision.value++;
+      try {
+        for (const version of [3, 2, 1]) sessionStorage.removeItem(dashboardCacheKey(version));
+      } catch { /* storage disabled */ }
+      const userId = currentUser.value?.id;
+      ownResourceFolders.value = ownedFolderSnapshot(ownResourceFolders.value, userId);
+      yandexTextDocuments.value = yandexTextDocuments.value.filter(doc => !!userId && doc.ownerId === userId);
+      publicCanvases.value = [];
+      publicHtmlDocuments.value = [];
+      publicTextDocuments.value = [];
+      shared.value = [];
+      sharedHtmlDocuments.value = [];
+      sharedTextDocuments.value = [];
+      sharedResourceFolders.value = [];
+      allHtmlDocumentsRaw.value = [];
+      allTextDocumentsRaw.value = [];
+      interactiveTemplateItems.value = [];
+      sharedResourceTags.value = [];
+      incomingRequests.value = [];
+      recentResourceHistory.value = [];
+      folderDriveFiles.value = [];
+      rawFolderDriveFiles.value = [];
+      homeRootDriveFiles.value = [];
+      rawHomeRootDriveFiles.value = [];
+      folderFiles.forget();
+      sidebarDriveFiles.forget();
+      folderFilesRefreshKey.value++;
+      spaceFeedItems.value = [];
+      activeSpace.value = null;
+      albumMemberships.value = null;
+      resetSpaces();
+      clearSelection();
+      propertiesFile.value = null;
+      unifiedShare.value = null;
+      explorerCtxMenu.value.open = false;
+      if (activeSection.value.kind === 'gallery') refreshGalleryView({ clearSelection: true, invalidateFolders: true });
+      void loadRecentResources();
+    }));
+
+    // Acceptances and revocations both invalidate cached search paths and facets.
     onBeforeUnmount(onIncomingMutated(() => {
+      if (!isLoggedIn) return;
+      facetSearch.invalidateAccess();
+      void load({ showLoading: loading.value });
       void loadSpaces(true);
       void refreshAlbumMemberships();
       if (activeSection.value.kind === 'spaces') void spacesOverviewRef.value?.reload?.();
@@ -9125,7 +9208,7 @@ export default defineComponent({
         current?.tempBundleId
         && summary
         && !summary.hasLink
-        && summary.grantCount === 0
+        && summary.grantCount === 0 && !summary.pendingCount
         && !summary.convertedToAlbum
       ) {
         void spacesApi.remove(current.tempBundleId).catch(() => {});
@@ -9526,7 +9609,7 @@ export default defineComponent({
     };
 
     // Multi-select Right-Click Context Menu
-    const propertiesFile = ref<{ id: string; name?: string } | null>(null);
+    const propertiesFile = ref<{ id: string; name?: string; objectKind?: string } | null>(null);
     const resolveDriveFilePath = (fileId: string, fallbackName?: string): string | undefined => {
       const file = [...folderDriveFiles.value, ...homeRootDriveFiles.value].find((f) => f.id === fileId);
       const name = file?.name || fallbackName;
@@ -9902,7 +9985,7 @@ export default defineComponent({
           canDelete: !hasYandexRoot,
           canRename: items.length === 1 && !hasYandexRoot,
           canDownload: true,
-          canProperties: false,
+          canProperties: !hasYandexRoot && items.length === 1,
           deleteLabel: '',
           isFavorite: !hasYandexRoot && items.every((i) => layoutPrefs.isFavorite(favoriteKeyOfContextItem(i))),
         };
@@ -9943,7 +10026,7 @@ export default defineComponent({
         canDelete,
         canRename,
         canDownload: !allSpacesOnly,
-        canProperties: items.length === 1 && (first.kind === 'drive-file' || first.kind === 'file') && Boolean(first.id),
+        canProperties: items.length === 1 && Boolean(first.id),
         deleteLabel,
         isFavorite: items.every((i) => layoutPrefs.isFavorite(favoriteKeyOfContextItem(i))),
       };
@@ -10730,6 +10813,11 @@ export default defineComponent({
         });
         return;
       }
+      if (first.id && isReadOnlyContextItem(first)) {
+        const selected = accessTarget({ ...first, id: first.id });
+        if (selected) openUnifiedShare({ ...selected, title: first.name, showAccess: true });
+        return;
+      }
       if ((first.kind === 'space' || first.kind === 'album') && first.id) {
         void openAlbumShareById(first.id);
       } else if (first.kind === 'folder' && first.id) {
@@ -11050,6 +11138,13 @@ export default defineComponent({
           id: item.id,
           name: item.name,
         };
+      } else if ((item.id || isAnyYandexContextItem(item))) {
+        const disk = isAnyYandexContextItem(item);
+        propertiesFile.value = {
+          id: disk ? yandexPathOfContextItem(item) : item.id!,
+          name: item.name,
+          objectKind: disk ? (isYandexFolderContextItem(item) ? 'yandex-folder' : 'yandex-file') : item.kind || 'document',
+        };
       }
     };
 
@@ -11283,6 +11378,14 @@ export default defineComponent({
         .map((k) => resolveContextMenuItem(k))
         .filter((item): item is ExplorerContextMenuItem => Boolean(item)),
     );
+    const selectedAccessItem = computed(() => {
+      const key = selectedKeys.value[0];
+      if (!key || selectedKeys.value.length !== 1 || props.linkShare) return;
+      if (activeSection.value.kind === 'space') return spaceView.value?.accessItemForKey?.(key);
+      const picked = multiselectItems.value[0];
+      if (!picked?.id || isHomeRootContextItem(picked) || picked.kind === 'yandex-root') return;
+      return { ...picked, id: picked.id };
+    });
     const multiselectCanMove = computed(() =>
       multiselectItems.value.some((i) => !isSpaceContextItem(i) && !isHomeRootContextItem(i) && yandexPathOfContextItem(i) !== '/'),
     );
@@ -12481,6 +12584,7 @@ export default defineComponent({
       onShowMultiselectBar,
       onCloseMultiselectBar,
       multiselectItems,
+      selectedAccessItem,
       multiselectCanMove,
       multiselectCanAlbum,
       multiselectCanRemoveFromAlbum,
@@ -12715,6 +12819,7 @@ export default defineComponent({
       onAddCreateAlbum,
       onAddImport,
       folderFilesRefreshKey,
+      accessRevision,
       journalActive,
       transferStatusText,
       transferStatusPercent,

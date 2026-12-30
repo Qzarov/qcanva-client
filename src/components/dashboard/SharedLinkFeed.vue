@@ -25,7 +25,7 @@
       <button v-if="canAsk" type="button" class="link-btn is-primary" :disabled="asked" data-link-ask @click="askOpen = true">
         <component :is="asked ? Check : KeyRound" :size="16" aria-hidden="true" />{{ t(asked ? 'linkFeedAsked' : 'linkFeedAsk') }}
       </button>
-      <SaveSharedControl v-if="showSave" :target="saveTarget" :viewer-state="share.viewerState ?? null" variant="share" class="link-save" />
+      <SaveSharedControl v-if="showSave" :target="saveTarget" :copy-item="copyItem" :viewer-state="share.viewerState ?? null" variant="share" class="link-save" />
     </div>
 
     <Teleport v-if="actionsTo" :to="actionsTo">
@@ -41,7 +41,7 @@
       >
         <component :is="asked ? Check : KeyRound" :size="16" aria-hidden="true" />{{ t(asked ? 'linkFeedAsked' : 'linkFeedAsk') }}
       </button>
-      <SaveSharedControl v-if="!phone && showSave" :target="saveTarget" :viewer-state="share.viewerState ?? null" variant="share" class="link-save" />
+      <SaveSharedControl v-if="!phone && showSave" :target="saveTarget" :copy-item="copyItem" :viewer-state="share.viewerState ?? null" variant="share" class="link-save" />
       <a
         v-if="downloadUrl"
         :href="downloadUrl"
@@ -169,6 +169,7 @@ import { objectsCount } from '../../dashboard/tile-meta';
 import { buildResourceRoute } from '../../navigation/resourceUrls';
 import { sanitizeInternalRoute } from '../../notifications/handleDisplay';
 import { isSharedMountsEnabled } from '../../sharing/sharedMountsFlag';
+import { copySelection } from '../../sharing/copyShared';
 import type { SaveSharedTarget } from '../../sharing/useSaveShared';
 import AccessRequestDialog from '../AccessRequestDialog.vue';
 import PrioritySortBar from '../explorer/PrioritySortBar.vue';
@@ -313,6 +314,12 @@ const cover = computed(() => {
 const known = computed(() => new Map([...link.tree.value, ...link.feed.value].map((node) => [node.selectKey!, node])));
 const sel = useFeedSelection<LinkNode>({ selectedKeys: () => props.selectedKeys, onChange: (keys) => emit('update:selectedKeys', keys), order: () => nodes.value.map((node) => node.selectKey!) });
 const selectedNodes = computed(() => sel.selection.value.flatMap((key) => known.value.get(key) ?? []));
+const copyItem = computed(() => {
+  if (props.guest) return;
+  if (!sel.selection.value.length && props.share.targetType === 'yandex_ref') return { name: props.share.title };
+  const selected = selectedNodes.value[0];
+  if (sel.selection.value.length === 1 && selected) return copySelection(props.share.targetType, selected.raw.link);
+});
 const menuNodes = computed(() => {
   const target = sel.menu.target;
   if (!target) return [];

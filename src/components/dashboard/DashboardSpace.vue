@@ -450,6 +450,8 @@
       v-if="propertiesFile"
       :file-id="propertiesFile.id"
       :file-name="propertiesFile.name"
+      :object-kind="propertiesFile.objectKind"
+      :source-id="propertiesFile.sourceId"
       :drive-path="propertiesFile.drivePath"
       @close="propertiesFile = null"
     />
@@ -490,7 +492,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { onAccessChanged } from '../../notifications/useNotifications';
 import { ArrowDownAZ, CalendarDays, ChevronRight, Cloud, Folder, HardDrive, Image as ImageIcon, Plus, Shapes, UserPlus, UserRound, Users, Video, X } from '@lucide/vue';
 import { textDocuments } from '../../api/client';
@@ -549,7 +551,9 @@ import FeedTreeTiles, { type NodeTile } from './FeedTreeTiles.vue';
 import FeedTreeView from './FeedTreeView.vue';
 import type { FeedFacetsBinding, SearchCustomFacetGroup } from './feedFacets';
 
-const DriveFileProperties = defineAsyncComponent(() => import('../DriveFileProperties.vue'));
+// Register the sheet in the same tick as menu dismissal so mobile Back stays on this overlay.
+import DriveFileProperties from '../DriveFileProperties.vue';
+import type { AccessItem } from '../../sharing/accessContext';
 import UnifiedSharePanel, { type UnifiedShareCloseSummary } from '../UnifiedSharePanel.vue';
 import DashboardViewToggle from './DashboardViewToggle.vue';
 import ExplorerContextMenu, { type ExplorerContextMenuItem } from './ExplorerContextMenu.vue';
@@ -1879,15 +1883,12 @@ function lostAccess() {
   emit('feedback', 'error', t('spaceAccessClosed'));
   emit('gone');
 }
-/** Taken out of the Space while it is on screen. */
-async function recheckAccess() {
-  const id = props.spaceId;
-  try {
-    const details = await spacesApi.get(id);
-    if (id === props.spaceId && !leaving) space.value = details;
-  } catch (err) {
-    if (id === props.spaceId && !leaving && isGone(err)) lostAccess();
-  }
+// A lost path may remove only some descendants of a still visible Space.
+function recheckAccess() {
+  treeRevision.value++;
+  propertiesFile.value = null;
+  ctxMenu.open = false;
+  resetSpace();
 }
 let stopAccess: (() => void) | null = null;
 onMounted(() => { stopAccess = onAccessChanged(() => { if (!leaving) void recheckAccess(); }); });
@@ -2069,7 +2070,8 @@ function onPreviewError(item: SpaceFeedItem): void {
   broken.add(item.key);
 }
 
-watch(() => props.spaceId, () => {
+watch(() => props.spaceId, resetSpace);
+function resetSpace() {
   if (readPoll) clearTimeout(readPoll);
   readPoll = null;
   readPollSince = 0;
@@ -2104,13 +2106,15 @@ watch(() => props.spaceId, () => {
   renditionActive.clear();
   renditionRetried.clear();
   renditionFailed.clear();
+  const current = loadId + 1;
   void load().then(() => {
+    if (leaving || loadId !== current || !space.value) return;
     if (inQspaceFolder.value && props.activeFolderId) void loadQspaceFolder(props.activeFolderId);
     else if (inYandexFolder.value && props.activeYandexSourceId) {
       void loadYandexFolder(props.activeYandexSourceId, props.activeYandexSubpath ?? '');
     }
   });
-});
+}
 
 watch(
   [() => props.activeFolderId, () => props.activeYandexSourceId, () => props.activeYandexSubpath, () => props.hierarchical],
@@ -2385,12 +2389,30 @@ const tileLp = useTouchDragSelect(spaceViewRoot, {
   },
 });
 
-const propertiesFile = ref<{ id: string; name?: string; drivePath?: string } | null>(null);
+const propertiesFile = ref<{ id: string; name?: string; drivePath?: string; objectKind?: string; sourceId?: string | null } | null>(null);
+
+function folderAccessItem(folder: SpaceFolderEntry): AccessItem | undefined {
+  const source = folder.source ?? (folder.yandexSourceId ? sourceById.value.get(folder.yandexSourceId) : undefined);
+  const path = yandexFolderPathOf({ ...folder, source })?.replace(/^disk:/, '');
+  const id = qspaceFolderIdOf(folder) || path;
+  if (!id) return;
+  return { key: folder.key, id, name: folder.name, kind: path ? 'yandex-folder' : 'folder', sourceId: path ? source?.id : undefined };
+}
+function accessItemForKey(key: string): AccessItem | undefined {
+  const folder = actionFolders.value.find(f => f.key === key);
+  if (folder) return folderAccessItem(folder);
+  const item = actionItems.value.find(entry => entry.key === key);
+  if (!item || (item.status && item.status !== 'active')) return;
+  if (item.origin === 'yandex') {
+    if (!item.path || !item.sourceId) return;
+    return { key, id: item.path, sourceId: item.sourceId, name: item.name, kind: 'yandex-file' };
+  }
+  if (item.id) return { key, id: item.id, name: item.name, kind: item.kind };
+}
 
 const ctxCanProperties = computed(() => {
-  if (ctxMenu.folder) return false;
-  const first = ctxMenu.items[0];
-  return ctxMenu.items.length === 1 && Boolean(first && first.origin === 'qspace' && first.kind === 'file' && first.id);
+  if (ctxMenu.folder) return !!folderAccessItem(ctxMenu.folder);
+  return ctxMenu.items.length === 1 && !!accessItemForKey(ctxMenu.items[0]!.key);
 });
 
 function openItemContextMenuFromButton(event: MouseEvent, item: SpaceFeedItem): void {
@@ -2814,14 +2836,16 @@ function resolveQspaceDrivePath(found: SpaceFeedItem): string | undefined {
 }
 
 function onCtxProperties(entry: ExplorerContextMenuItem): void {
-  const found = actionItems.value.find((item) => item.key === entry.key);
-  if (found && found.origin === 'qspace' && found.kind === 'file' && found.id) {
-    propertiesFile.value = {
-      id: found.id,
-      name: found.name,
-      drivePath: resolveQspaceDrivePath(found),
-    };
-  }
+  const item = ctxMenu.folder?.key === entry.key ? folderAccessItem(ctxMenu.folder) : accessItemForKey(entry.key);
+  if (!item) return;
+  const file = item.kind === 'file' ? actionItems.value.find(found => found.key === item.key) : undefined;
+  propertiesFile.value = {
+    id: item.id,
+    name: item.name,
+    objectKind: file ? undefined : item.kind,
+    sourceId: item.sourceId,
+    drivePath: file ? resolveQspaceDrivePath(file) : undefined,
+  };
 }
 
 function onCtxMove(entries: ReadonlyArray<ExplorerContextMenuItem>): void {
@@ -2987,7 +3011,7 @@ function closeMembersDialog(summary?: UnifiedShareCloseSummary) {
     && current.id !== props.spaceId
     && (current.kind === 'share_bundle' || current.unlisted),
   );
-  if (isTempBundle && current && summary && !summary.hasLink && summary.grantCount === 0 && !summary.convertedToAlbum) {
+  if (isTempBundle && current && summary && !summary.hasLink && summary.grantCount === 0 && !summary.pendingCount && !summary.convertedToAlbum) {
     void spacesApi.remove(current.id).catch(() => {});
   }
 }
@@ -3186,7 +3210,9 @@ onMounted(() => {
   document.addEventListener('click', closeMenu);
   window.addEventListener('keydown', onWindowKeydown);
   void loadYandexStatus();
+  const current = loadId + 1;
   void load().then(() => {
+    if (leaving || loadId !== current || !space.value) return;
     if (inQspaceFolder.value && props.activeFolderId) void loadQspaceFolder(props.activeFolderId);
     else if (inYandexFolder.value && props.activeYandexSourceId) {
       void loadYandexFolder(props.activeYandexSourceId, props.activeYandexSubpath ?? '');
@@ -3264,6 +3290,7 @@ async function removeKeysFromAlbum(keys: readonly string[]): Promise<void> {
 }
 
 defineExpose({
+  accessItemForKey,
   reload,
   startAdd,
   /** Leaves only what one person added; the chip above the feed takes it off. */

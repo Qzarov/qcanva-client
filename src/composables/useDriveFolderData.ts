@@ -24,6 +24,18 @@ export function useDriveFolderData(options: {
   const { t } = useI18n();
   let requestSeq = 0;
 
+  function invalidateAccess() {
+    requestSeq++;
+    folderInfo.value = null;
+    items.value = [];
+    nextCursor.value = null;
+    options.searchResults.value = [];
+    options.searchNextCursor.value = null;
+    options.loadingMore.value = false;
+    if (options.isSearching.value) void options.performSearch();
+    void loadCurrentFolder();
+  }
+
   async function loadCurrentFolder() {
     const seq = ++requestSeq;
     options.loading.value = true;
@@ -100,8 +112,9 @@ export function useDriveFolderData(options: {
     try {
       if (options.isSearching.value) {
         const scopeFolder = options.searchAllDrive.value || options.folderId.value === 'root' ? undefined : options.folderId.value;
-        const res = await driveApi.search({ q: options.debouncedQuery.value, slice: options.slice.value, folderId: scopeFolder, cursor: options.searchNextCursor.value });
-        if (seq !== requestSeq) return;
+        const query = options.debouncedQuery.value, cursor = options.searchNextCursor.value;
+        const res = await driveApi.search({ q: query, slice: options.slice.value, folderId: scopeFolder, cursor });
+        if (seq !== requestSeq || query !== options.debouncedQuery.value || cursor !== options.searchNextCursor.value) return;
         options.searchResults.value = [...options.searchResults.value, ...res.items];
         options.searchNextCursor.value = res.nextCursor;
       } else {
@@ -120,5 +133,5 @@ export function useDriveFolderData(options: {
     }
   }
 
-  return { folderInfo, items, nextCursor, activeNextCursor, loadCurrentFolder, refetchItemsOnly, setSlice, setSort, toggleOrder, onLoadMore };
+  return { invalidateAccess, folderInfo, items, nextCursor, activeNextCursor, loadCurrentFolder, refetchItemsOnly, setSlice, setSort, toggleOrder, onLoadMore };
 }

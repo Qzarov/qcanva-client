@@ -29,6 +29,7 @@
         role="menu"
         :aria-label="t('saveSharedWhere')"
         :style="popoverStyle"
+        :class="{ 'ssc-pop--copy': canCopy() }"
         data-save-shared-menu
         @pointerenter="onPopoverPointerEnter"
         @pointerleave="onPopoverPointerLeave"
@@ -45,17 +46,30 @@
           @create-album="createAlbum"
           @remove="removeAll"
         />
+        <button
+          v-if="canCopy()"
+          ref="copyTriggerEl"
+          type="button"
+          role="menuitem"
+          aria-haspopup="dialog"
+          class="ssc-copy-action"
+          data-testid="copy-shared-open"
+          @click="openCopy"
+        >
+          <Copy :size="16" aria-hidden="true" />{{ t('copyToStorage') }}
+        </button>
       </div>
     </Teleport>
 
     <UiModal
-      v-if="sheetOpen"
+      v-if="sheetOpen || copyStep"
       class="ssc-sheet"
-      :label="t('saveSharedAddedShared')"
+      :label="copyStep ? copyHeading : t('saveSharedAddedShared')"
       teleport
-      @close="sheetOpen = false"
+      :dismissible="!copyBusy"
+      @close="closeSheet"
     >
-      <div class="ssc-sheet-head">
+      <div v-if="sheetOpen" v-show="!copyStep" class="ssc-sheet-head">
         <span class="ssc-sheet-badge" aria-hidden="true"><Check :size="16" /></span>
         <strong class="ssc-sheet-title">{{ sheetTitle }}</strong>
         <button
@@ -67,6 +81,8 @@
         >{{ t('saveSharedUndo') }}</button>
       </div>
       <SaveSharedChecklist
+        v-if="sheetOpen"
+        v-show="!copyStep"
         :in-shared-with-me="state.inSharedWithMe"
         :album-ids="state.albumIds"
         :albums="albums"
@@ -76,6 +92,68 @@
         @toggle-album="toggleAlbum"
         @create-album="createAlbum"
       />
+      <button
+        v-if="sheetOpen && canCopy()"
+        v-show="!copyStep"
+        ref="copyTriggerEl"
+        type="button"
+        class="ssc-copy-action"
+        data-testid="copy-shared-open"
+        @click="openCopy"
+      >
+        <Copy :size="17" aria-hidden="true" />{{ t('copyToStorage') }}
+      </button>
+      <section
+        v-if="copyStep"
+        ref="copyPanelEl"
+        class="ssc-copy-panel"
+        tabindex="-1"
+        :aria-label="copyHeading"
+      >
+        <h2>{{ copyHeading }}</h2>
+        <p class="ssc-copy-target">
+          <FileText :size="17" aria-hidden="true" />
+          <strong>{{ copyFileName }}</strong>
+          <template v-if="copyStep === 'done'">
+            <ArrowRight :size="15" aria-hidden="true" />
+            <span>{{ destinationName }}</span>
+          </template>
+        </p>
+        <template v-if="copyStep === 'confirm'">
+          <label class="ssc-copy-folder">
+            {{ t('copyToFolder') }}
+            <select
+              v-model="copyFolderId"
+              :disabled="copyBusy"
+              data-testid="copy-shared-folder"
+              :aria-busy="foldersStatus === 'loading'"
+            >
+              <option value="">{{ t('qStorage') }}</option>
+              <option v-for="folder in copyFolders" :key="folder.id" :value="folder.id">{{ folder.name }}</option>
+            </select>
+            <span v-if="foldersStatus === 'loading'" role="status">{{ t('loading') }}</span>
+            <span v-if="foldersStatus === 'failed'" role="status">
+              {{ t('copyToRoot') }}
+            </span>
+          </label>
+          <p>{{ t('copyDescription') }}</p>
+          <p v-if="copyError" role="alert" class="ssc-copy-note">{{ copyError }}</p>
+          <div class="ssc-copy-actions">
+            <UiButton :disabled="copyBusy" @click="cancelCopy">{{ t('cancel') }}</UiButton>
+            <UiButton variant="primary" data-testid="copy-shared-confirm" :loading="copyBusy" @click="confirmCopy">
+              {{ t(copyBusy ? 'copyWorking' : 'copyConfirm') }}
+            </UiButton>
+          </div>
+        </template>
+        <template v-else>
+          <p role="status" data-testid="copy-shared-result">
+            {{ t('copySuccess').replace('{count}', String(copyResult?.items.length ?? 0)) }}
+          </p>
+          <div class="ssc-copy-actions">
+            <UiButton variant="primary" @click="closeSheet">{{ t('close') }}</UiButton>
+          </div>
+        </template>
+      </section>
     </UiModal>
   </div>
 </template>
@@ -83,14 +161,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Check, ChevronDown, Plus } from '@lucide/vue';
-import { isAuthenticated } from '../../api/client';
+import { ArrowRight, Check, ChevronDown, Copy, FileText, Plus } from '@lucide/vue';
+import { isAuthenticated, isPasswordAccess, resourceFolders } from '../../api/client';
+import { copyShared, type CopyResult, type SharedCopy } from '../../sharing/copyShared';
+import { planErrorText } from '../../api/plan-errors';
 import type { ShareViewerState } from '../../api/sharedMounts';
 import { useI18n } from '../../composables/useI18n';
 import { COARSE_POINTER, LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { useSaveShared, type SaveSharedTarget } from '../../sharing/useSaveShared';
 import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 import UiModal from '../ui/UiModal.vue';
+import UiButton from '../ui/UiButton.vue';
 import SaveSharedChecklist from './SaveSharedChecklist.vue';
 
 /**
@@ -101,12 +182,13 @@ import SaveSharedChecklist from './SaveSharedChecklist.vue';
  */
 const props = withDefaults(defineProps<{
   target: SaveSharedTarget | null;
+  copyItem?: SharedCopy;
   /** `viewerState` from `/api/s/:token` or `/api/wishlists/public/:token`, when the page has it. */
   viewerState?: Partial<ShareViewerState> | null;
   variant?: 'wishlist' | 'share' | 'resource';
 }>(), { viewerState: null, variant: 'resource' });
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 
@@ -126,6 +208,116 @@ const popoverOpen = ref(false);
 const popoverPinned = ref(false);
 const sheetOpen = ref(false);
 const popoverPos = ref({ top: 0, left: 0 });
+
+// Saving a link and making an independent copy are separate operations.
+const copyStep = ref<'confirm' | 'done' | null>(null);
+const copyBusy = ref(false);
+const copyError = ref('');
+const copyResult = ref<CopyResult>();
+const copyFileName = computed(() => copyResult.value?.items[0]?.name ?? props.copyItem?.name);
+let copySequence = 0;
+const copyFolderId = ref('');
+const copyFolders = ref<{ id: string; name: string }[]>([]);
+const foldersStatus = ref<'loading' | 'ready' | 'failed'>('loading');
+const destinationName = computed(() => copyFolders.value.find(f => f.id === copyFolderId.value)?.name ?? t('qStorage'));
+const copyTriggerEl = ref<HTMLButtonElement | null>(null);
+const copyPanelEl = ref<HTMLElement | null>(null);
+const copyHeading = computed(() => t(copyStep.value !== 'done' ? 'copyHeadline'
+  : copyResult.value?.truncated ? 'copyTruncated' : 'copyDone'));
+
+function canCopy() {
+  return !!props.copyItem && props.variant === 'share' && props.target?.kind === 'share-token'
+    && !props.viewerState?.isOwner && isAuthenticated() && !isPasswordAccess();
+}
+
+watch(() => JSON.stringify([props.target, props.copyItem, props.viewerState?.isOwner]), () => {
+  copySequence++;
+  copyBusy.value = false;
+  copyStep.value = null;
+  copyResult.value = undefined;
+});
+
+watch(copyStep, async (step, _, onCleanup) => {
+  if (step !== 'confirm' || !canCopy()) return;
+  let current = true;
+  onCleanup(() => { current = false; });
+  copyFolderId.value = '';
+  copyFolders.value = [];
+  foldersStatus.value = 'loading';
+  try {
+    const { own } = await resourceFolders.list();
+    if (!current || !canCopy()) return;
+    const folders = own.filter(f => f.role === 'owner');
+    const byId = new Map(folders.map(f => [f.id, f]));
+    copyFolders.value = folders.map(folder => {
+      const names = [folder.name];
+      const visited = new Set([folder.id]);
+      let parentId = folder.parentId;
+      while (parentId && !visited.has(parentId)) {
+        const parent = byId.get(parentId);
+        if (!parent) break;
+        visited.add(parentId);
+        names.unshift(parent.name);
+        parentId = parent.parentId;
+      }
+      return { id: folder.id, name: [t('qStorage'), ...names].join(' / ') };
+    }).sort((a, b) => a.name.localeCompare(b.name, locale.value));
+    foldersStatus.value = 'ready';
+  } catch {
+    if (current) foldersStatus.value = 'failed';
+  }
+});
+
+function openCopy() {
+  if (!canCopy() || copyBusy.value) return;
+  copyError.value = '';
+  copyResult.value = undefined;
+  closePopover();
+  copyStep.value = 'confirm';
+  void nextTick(() => copyPanelEl.value?.focus());
+}
+
+async function confirmCopy() {
+  if (copyStep.value !== 'confirm' || copyBusy.value) return;
+  if (!canCopy() || props.target?.kind !== 'share-token' || !props.copyItem) {
+    closeSheet();
+    return;
+  }
+  const sequence = ++copySequence;
+  copyBusy.value = true;
+  copyError.value = '';
+  try {
+    const result = await copyShared(props.target.token, props.copyItem, copyFolderId.value || null);
+    if (sequence !== copySequence) return;
+    if (!result?.items?.length && !result?.truncated) throw new Error();
+    copyResult.value = result;
+    copyStep.value = 'done';
+    void nextTick(() => copyPanelEl.value?.focus());
+  } catch (reason) {
+    if (sequence !== copySequence) return;
+    const err = reason as { status?: number; body?: unknown };
+    copyError.value = planErrorText(err.body) || t(err.status === 502 ? 'copyDiskUnavailable' : err.status === 409 ? 'copyUnavailable'
+      : err.status === 410 ? 'sharedPageExpiredTitle' : err.status === 404 ? 'sharedPageNotFoundTitle'
+      : err.status === 401 ? 'sharedPageAuthText' : err.status === 403 ? 'copyDenied' : 'copyFailed');
+  } finally {
+    if (sequence === copySequence) copyBusy.value = false;
+  }
+}
+
+function cancelCopy() {
+  copyStep.value = null;
+  if (isSheetMode.value) sheetOpen.value = true;
+  else openPopover(true);
+  void nextTick(() => copyTriggerEl.value?.focus());
+}
+
+function closeSheet() {
+  if (copyBusy.value) return;
+  const step = copyStep.value;
+  copyStep.value = null;
+  sheetOpen.value = false;
+  if (step) void nextTick(() => triggerEl.value?.focus());
+}
 
 const HOVER_OPEN_MS = 200;
 const HOVER_CLOSE_MS = 180;
@@ -277,6 +469,7 @@ onMounted(() => {
   window.addEventListener('scroll', onViewportChange, true);
 });
 onBeforeUnmount(() => {
+  copySequence++;
   clearTimers();
   document.removeEventListener('pointerdown', onDocumentPointerDown, true);
   window.removeEventListener('resize', onViewportChange);
@@ -358,6 +551,91 @@ onBeforeUnmount(() => {
   font-weight: 600;
   cursor: pointer;
 }
+
+.ssc-copy-action {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 8px;
+  padding: 10px 8px;
+  border: 0;
+  border-top: 1px solid var(--ui-border);
+  background: transparent;
+  color: var(--ui-glass-accent-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+}
+.ssc-copy-action svg, .ssc-copy-target svg { flex: none; }
+.ssc-copy-action:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+.ssc-copy-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+.ssc-copy-panel :is(h2, p) { margin: 0; }
+.ssc-copy-panel h2 { font-size: 17px; line-height: 1.3; }
+.ssc-copy-target, .ssc-copy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ssc-copy-target {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--ui-surface-subtle);
+}
+.ssc-copy-target strong { min-width: 0; }
+.ssc-copy-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ssc-copy-folder select {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-modal-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+.ssc-copy-folder select:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ssc-copy-folder span { color: var(--ui-text-secondary); font-weight: 400; }
+.ssc-copy-note { color: var(--ui-warning-foreground); font-size: 13px; font-weight: 550; }
+.ssc-copy-actions { justify-content: flex-end; }
+.ssc-copy-actions button { min-height: 44px; }
+@media (hover: hover) and (pointer: fine) {
+  .ssc-copy-action:hover { background: var(--ui-glass-btn-hover); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ssc-copy-panel {
+    transition: opacity 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+    @starting-style { opacity: 0; }
+  }
+  .ssc-copy-action, .ssc-copy-actions button {
+    transition: transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), background-color 150ms ease;
+  }
+  .ssc-copy-action:active, .ssc-copy-actions button:active { transform: scale(0.97); }
+}
 </style>
 
 <style>
@@ -385,6 +663,15 @@ onBeforeUnmount(() => {
   right: -12px;
   top: -14px;
   height: 16px;
+}
+.ssc-pop--copy :deep(.ssl-list) {
+  max-height: clamp(56px, calc(100dvh - 400px), 220px);
+}
+@media (max-height: 460px) {
+  .ssc-pop--copy {
+    max-height: calc(100dvh - 100px);
+    overflow-y: auto;
+  }
 }
 .ssc-pop-head {
   padding: 4px 6px 8px;

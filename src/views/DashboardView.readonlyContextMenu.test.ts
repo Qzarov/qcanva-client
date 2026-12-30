@@ -57,6 +57,11 @@ vi.mock('vue-router', () => ({
 
 vi.mock('../api/client', () => ({
   API_BASE: '',
+  request: vi.fn().mockResolvedValue({
+    audience: 'recipient', owner: { id: 'user-2', name: 'Owner' },
+    self: { id: 'user-1', name: 'Me', maxEffectiveRole: 'viewer', paths: [{ sourceId: 'd', role: 'viewer', applies: true, canManage: false }] },
+    sources: [{ id: 'd', kind: 'direct', title: 'Direct', canManage: false }], sharedSpaces: [],
+  }),
   onAuthCleared: vi.fn(),
   accessRequests: { incoming: vi.fn().mockResolvedValue([]) },
   canvas: {
@@ -304,6 +309,24 @@ describe('DashboardView read-only context menu permissions (T-022)', () => {
       expect(menu.find('[data-ctx-action="create-folder"]').exists()).toBe(true);
       expect(menu.find('[data-ctx-action="add"]').exists()).toBe(true);
     }
+  });
+
+  it.each(['f-ro', 'f-edit'])('keeps properties and uses the recipient overview for a foreign folder %s', async id => {
+    const wrapper = mountDashboard('/files');
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    vm.onTreeContextMenu({
+      event: new MouseEvent('contextmenu', { clientX: 50, clientY: 50 }),
+      nodeKey: 'folder:' + id, kind: 'folder', targetId: id, selectedKeys: [],
+    });
+    await nextTick();
+    const menu = wrapper.get('[data-explorer-context-menu]');
+    expect(menu.find('[data-ctx-action="properties"]').exists()).toBe(true);
+    await menu.get('[data-ctx-action="share"]').trigger('click');
+    await flushPromises();
+    expect(vm.unifiedShare).toMatchObject({ targetType: 'folder', targetId: id, showAccess: true });
+    expect(document.body.querySelector('[data-testid="access-overview"]')?.textContent).toContain('Owner');
+    expect(document.body.querySelector('[data-info-share]')).toBeNull();
   });
 
   it('hides rename, move, and delete on single-item context menu for read-only folders, files, and resources while preserving owner/edit permissions', async () => {

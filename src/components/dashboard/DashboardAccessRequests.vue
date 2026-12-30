@@ -83,7 +83,7 @@
                 tabindex="0"
                 :data-access-request-row="request.id"
                 @click="openRequestResource(request)"
-                @keydown.enter.prevent="openRequestResource(request)"
+                @keydown.enter.self.prevent="openRequestResource(request)"
               >
                 <div class="home-req-info">
                   <div class="home-req-title">{{ request.resourceTitle || request.resourceId }}</div>
@@ -425,9 +425,10 @@ function onAllInvitesDeclined(keys: string[]) {
 
 .home-req-info {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 16rem;
 }
 
 .home-req-title {
@@ -441,6 +442,9 @@ function onAllInvitesDeclined(keys: string[]) {
 
 .home-req-meta {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 6px;
   font-size: 12px;
@@ -517,9 +521,38 @@ function onAllInvitesDeclined(keys: string[]) {
   transform: scale(0.96);
 }
 
+.home-incoming-title {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 640px) {
   .home-incoming-summary {
     display: none;
+  }
+
+  .access-request-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .access-request-row > :first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .access-request-actions,
+  .home-req-actions {
+    display: flex;
+    flex-basis: 100%;
+    gap: 8px;
+  }
+
+  .access-request-actions button,
+  .home-req-btn {
+    flex: 1;
+    min-height: 44px;
   }
 }
 

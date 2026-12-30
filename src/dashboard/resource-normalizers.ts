@@ -78,3 +78,24 @@ export const normalizeResourceFolder = (folder: ResourceFolderSummary): Resource
     },
   };
 };
+
+/** A folder owner does not necessarily own the objects that other users placed in it. */
+export function ownedFolderSnapshot(folders: ResourceFolderSummary[], userId?: string): ResourceFolderSummary[] {
+  if (!userId) return [];
+  const owned = (item: { ownerId?: string } | null) => item?.ownerId === userId;
+  return folders.filter(folder => folder.role === 'owner' && (!folder.ownerId || folder.ownerId === userId)).map(folder => {
+    const { id, name, parentId, role, sortOrder, createdAt, updatedAt } = folder;
+    const all = normalizeResourceFolder(folder).items!;
+    const canvases = all.canvases.filter(owned);
+    const htmlDocuments = all.htmlDocuments.filter(owned);
+    const textDocuments = (all.textDocuments ?? []).filter(owned);
+    const interactiveTemplates = (all.interactiveTemplates ?? []).filter(owned);
+    // Rebuild from allowed fields. Spreading the response would retain the legacy top-level arrays.
+    return {
+      id, name, parentId, role, sortOrder, createdAt, updatedAt, ownerId: userId,
+      canvasCount: canvases.length, htmlDocumentCount: htmlDocuments.length,
+      textDocumentCount: textDocuments.length, interactiveTemplateCount: interactiveTemplates.length,
+      items: { canvases, htmlDocuments, textDocuments, interactiveTemplates },
+    };
+  });
+}

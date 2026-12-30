@@ -112,6 +112,7 @@
         </div>
       </div>
 
+      <AccessEntry v-if="fileId" inline :item="{ id: fileId, name: details?.item.name || item?.name }" />
       <div class="pp-acts">
         <button
           v-if="showFavoriteBtn"
@@ -588,6 +589,7 @@
 </template>
 
 <script setup lang="ts">
+import AccessEntry from '../AccessEntry.vue';
 import { Check, Download, Heart, Plus, Share2, Trash2, X } from '@lucide/vue';
 import SpaceIcon from '../SpaceIcon.vue';
 import UiModal from '../ui/UiModal.vue';
